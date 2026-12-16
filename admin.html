@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin — Humo Club CBA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+  <div id="setupBanner" class="setup-banner" hidden>
+    <strong>Falta conectar Supabase:</strong> pegá tu <code>supabaseUrl</code> y <code>supabaseAnonKey</code> en <code>js/config.js</code> y recargá esta página.
+  </div>
+
+  <main id="loginView" class="login-wrap">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="img/logo.png" alt="Humo Club CBA" onerror="this.style.display='none'" />
+        <div>
+          <span class="eyebrow">PANEL PRIVADO</span>
+          <h1>HUMO CLUB CBA</h1>
+        </div>
+      </div>
+
+      <p class="muted">Ingresá con tu usuario administrador de Supabase para confirmar ventas, actualizar tu stock propio y cargar el PDF diario del proveedor.</p>
+
+      <form id="loginForm" class="stack-form">
+        <label class="field-label">
+          <span>Email</span>
+          <input type="email" id="loginEmail" class="input" placeholder="tu@mail.com" required autocomplete="username" />
+        </label>
+        <label class="field-label">
+          <span>Contraseña</span>
+          <input type="password" id="loginPassword" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        </label>
+        <p id="loginError" class="error-msg" hidden></p>
+        <button type="submit" class="btn btn--primary btn--full" id="loginBtn">Ingresar al panel</button>
+      </form>
+
+      <a href="index.html" class="back-link">← Volver al catálogo público</a>
+    </div>
+  </main>
+
+  <div id="appView" hidden>
+    <header class="topbar">
+      <div class="container topbar__inner">
+        <div class="topbar__left">
+          <img src="img/logo.png" alt="Logo" class="topbar__logo" onerror="this.style.display='none'" />
+          <div>
+            <strong class="topbar__title">HUMO CLUB ADMIN</strong>
+            <span class="topbar__sub" id="adminUserEmail">—</span>
+          </div>
+        </div>
+
+        <div class="topbar__right">
+          <span class="dolar-badge" id="adminDolarBadge">USD Cripto: —</span>
+          <a href="index.html" class="btn btn--ghost btn--sm" target="_blank">Ver tienda ↗</a>
+          <button type="button" class="btn btn--ghost btn--sm" id="logoutBtn">Salir</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <section class="stats-grid">
+        <div class="stat-card stat-card--warn">
+          <span class="stat-card__label">Pedidos pendientes</span>
+          <strong id="kpiPendingOrders">0</strong>
+        </div>
+        <div class="stat-card stat-card--ok">
+          <span class="stat-card__label">Sabores en stock propio</span>
+          <strong id="kpiStock">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">Solo a pedido (proveedor)</span>
+          <strong id="kpiPedido">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">Ventas confirmadas</span>
+          <strong id="kpiConfirmedSales">$0</strong>
+        </div>
+      </section>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-tab="pedidos">
+          🧾 Pedidos <span class="tab-badge" id="tabPendingBadge" hidden>0</span>
+        </button>
+        <button type="button" class="tab" data-tab="stock">📦 Stock y Sabores</button>
+        <button type="button" class="tab" data-tab="pdf">📄 Importar PDF</button>
+        <button type="button" class="tab" data-tab="nuevo">➕ Nuevo Modelo</button>
+      </div>
+
+      <!-- TAB 1: PEDIDOS PENDIENTES E HISTORIAL -->
+      <section id="tab-pedidos" class="tab-panel">
+        <div class="orders-toolbar">
+          <div class="order-filters" id="orderStatusFilters">
+            <button type="button" class="chip is-active" data-order-status="pendiente">Pendientes</button>
+            <button type="button" class="chip" data-order-status="confirmado">Confirmados</button>
+            <button type="button" class="chip" data-order-status="cancelado">Cancelados</button>
+            <button type="button" class="chip" data-order-status="all">Todos</button>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" id="refreshOrdersBtn">↻ Actualizar pedidos</button>
+        </div>
+
+        <div id="ordersList" class="orders-list">
+          <p class="muted">Cargando pedidos...</p>
+        </div>
+      </section>
+
+      <!-- TAB 2: STOCK Y SABORES -->
+      <section id="tab-stock" class="tab-panel" hidden>
+        <div class="toolbar">
+          <input type="text" id="adminSearch" class="input" placeholder="Buscar modelo, marca o sabor..." />
+          <select id="adminBrandFilter" class="input select-auto">
+            <option value="all">Todas las marcas</option>
+          </select>
+          <button type="button" class="btn btn--ghost" id="refreshBtn">↻ Actualizar</button>
+        </div>
+
+        <div id="adminProductList" class="model-list">
+          <p class="muted">Cargando productos desde Supabase...</p>
+        </div>
+      </section>
+
+      <!-- TAB 3: IMPORTAR PDF DEL PROVEEDOR -->
+      <section id="tab-pdf" class="tab-panel" hidden>
+        <div class="panel-card">
+          <h2>Sincronizar con el PDF diario del proveedor</h2>
+          <p class="muted">
+            Subí el PDF que te manda tu proveedor hoy. El sistema lee cada página, detecta qué modelos y sabores vinieron disponibles y te muestra el resumen antes de guardar.
+            <strong>Tu stock propio nunca se borra:</strong> solo actualiza la columna <em>Disponible en proveedor</em> (y opcionalmente los precios USD si cambiaron).
+          </p>
+
+          <label class="dropzone" id="pdfDropzone" for="pdfFileInput">
+            <input type="file" id="pdfFileInput" accept="application/pdf" hidden />
+            <div class="dropzone__icon">📄</div>
+            <strong>Tocá para elegir el PDF del proveedor o arrastralo acá</strong>
+            <span class="muted">Ej: Vapers (22).pdf · Se procesa en tu navegador sin subir el archivo a ningún lado</span>
+          </label>
+
+          <div id="pdfProgress" class="progress-box" hidden></div>
+
+          <div id="pdfPreview" class="preview-box" hidden>
+            <div class="preview-header">
+              <div>
+                <h3>Vista previa de sincronización</h3>
+                <p class="muted" id="pdfSummaryText"></p>
+              </div>
+              <div class="preview-actions">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optDisableMissing" checked />
+                  <span>Apagar en proveedor los sabores que NO están en este PDF</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optUpdatePrices" />
+                  <span>Actualizar costo USD (precio de 5 unidades) si cambió</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="pdfDiffList" class="diff-list"></div>
+
+            <div class="preview-footer">
+              <button type="button" class="btn btn--ghost" id="cancelPdfBtn">Cancelar</button>
+              <button type="button" class="btn btn--primary" id="applyPdfBtn">Aplicar cambios en Supabase</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: NUEVO MODELO -->
+      <section id="tab-nuevo" class="tab-panel" hidden>
+        <form id="newProductForm" class="panel-card stack-form">
+          <h2>Cargar nuevo modelo al catálogo</h2>
+          <div class="form-grid">
+            <label class="field-label">
+              <span>Nombre del modelo *</span>
+              <input type="text" id="npNombre" class="input" placeholder="Ej: Ignite V600" required />
+            </label>
+            <label class="field-label">
+              <span>Marca *</span>
+              <input type="text" id="npMarca" class="input" placeholder="Ej: Ignite" required />
+            </label>
+            <label class="field-label">
+              <span>Puffs *</span>
+              <input type="number" id="npPuffs" class="input" placeholder="Ej: 60000" min="100" required />
+            </label>
+            <label class="field-label">
+              <span>Costo USD (5 unidades) *</span>
+              <input type="number" id="npCosto" class="input" step="0.01" min="0" placeholder="Ej: 14.50" required />
+            </label>
+            <label class="field-label">
+              <span>Ruta de imagen</span>
+              <input type="text" id="npImagen" class="input" placeholder="img/productos/ignite-v600.png" />
+            </label>
+            <label class="field-label">
+              <span>Etiqueta opcional (ej: PROMO)</span>
+              <input type="text" id="npTag" class="input" placeholder="Dejar vacío si no aplica" />
+            </label>
+          </div>
+
+          <label class="field-label">
+            <span>Nota aclaratoria opcional</span>
+            <input type="text" id="npNota" class="input" placeholder="Ej: Incluye cable USB-C / Lote promocional" />
+          </label>
+
+          <label class="checkbox-inline">
+            <input type="checkbox" id="npEsNuevo" checked />
+            <span>Marcar con badge "NUEVO" en la tienda</span>
+          </label>
+
+          <label class="field-label">
+            <span>Sabores iniciales (uno por línea) *</span>
+            <textarea id="npSabores" class="input textarea" rows="6" placeholder="Watermelon Ice&#10;Strawberry Kiwi&#10;Miami Mint" required></textarea>
+          </label>
+
+          <button type="submit" class="btn btn--primary" id="npSubmitBtn">Guardar modelo en Supabase</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="adminToast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
