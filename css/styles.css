@@ -19,7 +19,6 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-[hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
 
 body {
@@ -298,4 +297,194 @@ a { color: inherit; text-decoration: none; }
   .sort-select { padding: 12px 14px; }
   .cart-trigger__label { display: none; }
   .checkout-row, .quiz-options { grid-template-columns: 1fr; }
+}
+
+
+/* Garantía para atributo hidden */
+[hidden] { display: none !important; }
+
+/* Pestañas de Categoría */
+.category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cat-tab {
+  background: var(--surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 10px 20px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.cat-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.cat-tab.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+/* Selectores de Cargadores iPhone (Cable + Base) */
+.charger-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.charger-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.charger-option-group label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.charger-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+/* Cupón de descuento en el Carrito */
+.coupon-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.coupon-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.coupon-input {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.btn-coupon {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.btn-coupon:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: #1f1f1f;
+}
+
+.btn-coupon:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.coupon-applied {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(48, 209, 88, 0.09);
+  border: 1px solid rgba(48, 209, 88, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+}
+
+.coupon-applied__info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.coupon-applied__info strong {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.84rem;
+  color: var(--ok);
+  letter-spacing: 0.06em;
+}
+
+.coupon-applied__info span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.coupon-applied__remove {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.coupon-applied__remove:hover {
+  color: var(--text);
+}
+
+.coupon-feedback {
+  font-size: 0.76rem;
+  color: var(--danger);
+}
+
+.coupon-feedback.is-ok {
+  color: var(--ok);
+}
+
+.coupon-feedback.is-warn {
+  color: var(--warn);
+}
+
+/* Desglose de totales en el Carrito */
+.cart-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cart-subtotal-row,
+.cart-discount-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.cart-discount-row {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .cat-tab {
+    padding: 8px 14px;
+    font-size: 0.82rem;
+  }
 }

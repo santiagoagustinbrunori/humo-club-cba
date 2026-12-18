@@ -8,9 +8,11 @@ const sb = getSupabaseClient();
 const adminState = {
   productos: [],
   pedidos: [],
+  descuentos: [],
   filtroEstadoPedido: "pendiente",
   dolarCripto: STORE_CONFIG.dolarFallback,
   busqueda: "",
+  categoria: "all",
   marca: "all",
   abiertos: new Set(),
   pdfAnalisis: null
@@ -37,20 +39,45 @@ const el = {
   refreshOrdersBtn: document.getElementById("refreshOrdersBtn"),
   ordersList: document.getElementById("ordersList"),
   adminSearch: document.getElementById("adminSearch"),
+  adminCategoryFilter: document.getElementById("adminCategoryFilter"),
   adminBrandFilter: document.getElementById("adminBrandFilter"),
   refreshBtn: document.getElementById("refreshBtn"),
   adminProductList: document.getElementById("adminProductList"),
+  // Descuentos
+  discountForm: document.getElementById("discountForm"),
+  discountFormTitle: document.getElementById("discountFormTitle"),
+  cancelEditDiscountBtn: document.getElementById("cancelEditDiscountBtn"),
+  dcEditId: document.getElementById("dcEditId"),
+  dcCodigo: document.getElementById("dcCodigo"),
+  dcDescripcion: document.getElementById("dcDescripcion"),
+  dcTipo: document.getElementById("dcTipo"),
+  dcValorLabel: document.getElementById("dcValorLabel"),
+  dcValor: document.getElementById("dcValor"),
+  dcSoloVapes: document.getElementById("dcSoloVapes"),
+  dcActivo: document.getElementById("dcActivo"),
+  dcSubmitBtn: document.getElementById("dcSubmitBtn"),
+  refreshDiscountsBtn: document.getElementById("refreshDiscountsBtn"),
+  discountsList: document.getElementById("discountsList"),
+  // PDF
   pdfDropzone: document.getElementById("pdfDropzone"),
   pdfFileInput: document.getElementById("pdfFileInput"),
   pdfProgress: document.getElementById("pdfProgress"),
+  pdfErrorBox: document.getElementById("pdfErrorBox"),
   pdfPreview: document.getElementById("pdfPreview"),
   pdfSummaryText: document.getElementById("pdfSummaryText"),
   pdfDiffList: document.getElementById("pdfDiffList"),
   optDisableMissing: document.getElementById("optDisableMissing"),
+  optDisableMissingModels: document.getElementById("optDisableMissingModels"),
   optUpdatePrices: document.getElementById("optUpdatePrices"),
   cancelPdfBtn: document.getElementById("cancelPdfBtn"),
   applyPdfBtn: document.getElementById("applyPdfBtn"),
+  // Nuevo producto
   newProductForm: document.getElementById("newProductForm"),
+  npCategoria: document.getElementById("npCategoria"),
+  npPuffsGroup: document.getElementById("npPuffsGroup"),
+  npPuffs: document.getElementById("npPuffs"),
+  npSaboresLabel: document.getElementById("npSaboresLabel"),
+  npSabores: document.getElementById("npSabores"),
   npSubmitBtn: document.getElementById("npSubmitBtn"),
   toast: document.getElementById("adminToast")
 };
@@ -60,7 +87,7 @@ function toast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.add("is-visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove("is-visible"), 3000);
+  toastTimer = setTimeout(() => el.toast.classList.remove("is-visible"), 3200);
 }
 
 function formatARS(valor) {
@@ -89,8 +116,17 @@ function escapeHTML(str) {
     .replace(/"/g, "&quot;");
 }
 
-function calcularPrecioPublico(costoUSD) {
-  const bruto = Number(costoUSD) * adminState.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
+function labelCategoria(cat) {
+  if (cat === "cargadores") return "Cargadores";
+  if (cat === "airpods") return "AirPods";
+  return "Vapes";
+}
+
+function calcularPrecioPublicoAdmin(prod) {
+  if (prod.precio_ars_fijo && Number(prod.precio_ars_fijo) > 0) {
+    return Math.round(Number(prod.precio_ars_fijo));
+  }
+  const bruto = Number(prod.costo_usd || 0) * adminState.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
   const paso = STORE_CONFIG.redondeo || 1;
   return Math.ceil(bruto / paso) * paso;
 }
@@ -105,17 +141,22 @@ function normalizarTexto(str) {
     .trim();
 }
 
-function normalizarSaborParaMatch(str) {
-  return normalizarTexto(str)
-    .replace(/\bbuble\b/g, "bubble")
-    .replace(/\bbublegum\b/g, "bubblegum")
-    .replace(/\bbubalo\b/g, "bubaloo")
-    .replace(/\bstawberry\b/g, "strawberry")
-    .replace(/\bwatermelonj\b/g, "watermelon")
-    .replace(/\bslushjy\b/g, "slushy")
-    .replace(/\bhuls\b/g, "hulls")
-    .replace(/\bhawai\b/g, "hawaii")
-    .replace(/\s*\/\s*/g, " / ");
+// Compacta eliminando espacios/signos para tolerar títulos curvos y tracking amplio de Canva
+function compactarParaPDF(str) {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9/]/g, "")
+    .replace(/stawberry/g, "strawberry")
+    .replace(/watermelonj/g, "watermelon")
+    .replace(/slushjy/g, "slushy")
+    .replace(/bublegum/g, "bubblegum")
+    .replace(/buble/g, "bubble")
+    .replace(/bubalo+/g, "bubaloo")
+    .replace(/hawai+/g, "hawaii")
+    .replace(/huls/g, "hulls")
+    .replace(/hullss/g, "hulls");
 }
 
 function slugify(str) {
@@ -165,7 +206,7 @@ async function mostrarApp(user) {
   el.appView.hidden = false;
   el.adminUserEmail.textContent = user.email || "Administrador";
   await cargarDolar();
-  await Promise.all([cargarProductosAdmin(), cargarPedidosAdmin()]);
+  await Promise.all([cargarProductosAdmin(), cargarPedidosAdmin(), cargarDescuentosAdmin()]);
   renderKPIs();
 }
 
@@ -242,8 +283,8 @@ async function cargarPedidosAdmin() {
     if (error.message.includes("relation") || error.message.includes("does not exist")) {
       el.ordersList.innerHTML = `
         <div class="empty-box">
-          Todavía no ejecutaste <code>supabase_pedidos.sql</code> en el SQL Editor de Supabase.<br />
-          Corré ese script y tocá "Actualizar pedidos".
+          Todavía no ejecutaste el SQL de pedidos en Supabase.<br />
+          Corré <code>supabase_v2_actualizacion.sql</code> y tocá "Actualizar pedidos".
         </div>
       `;
     } else {
@@ -323,6 +364,8 @@ function renderPedidos() {
         })
         .join("");
 
+      const tieneCupon = order.codigo_descuento && Number(order.descuento_ars) > 0;
+
       const accionesHTML =
         order.estado === "pendiente"
           ? `
@@ -353,10 +396,14 @@ function renderPedidos() {
               <div class="order-card__id">
                 <span>Pedido #${order.id}</span>
                 ${pillEstadoPedidoHTML(order.estado)}
+                ${tieneCupon ? `<span class="pill pill--stock">🏷️ ${escapeHTML(order.codigo_descuento)} (-${formatARS(order.descuento_ars)})</span>` : ""}
               </div>
               <div class="order-card__date">Recibido: ${formatFecha(order.created_at)}</div>
             </div>
-            <div class="order-card__total">${formatARS(order.total_ars)}</div>
+            <div class="order-card__total">
+              ${tieneCupon ? `<div class="muted" style="font-size:0.75rem;text-decoration:line-through;">${formatARS(order.subtotal_ars)}</div>` : ""}
+              ${formatARS(order.total_ars)}
+            </div>
           </div>
 
           <div class="order-meta">
@@ -392,13 +439,10 @@ el.refreshOrdersBtn.addEventListener("click", async () => {
 });
 
 el.ordersList.addEventListener("click", async (e) => {
-  // Confirmar venta y descontar stock vía RPC atómica
   const confirmBtn = e.target.closest("[data-confirm-order]");
   if (confirmBtn) {
     const orderId = Number(confirmBtn.dataset.confirmOrder);
-    if (!confirm(`¿Confirmar la venta del Pedido #${orderId} y descontar las unidades de tu stock propio?`)) {
-      return;
-    }
+    if (!confirm(`¿Confirmar la venta del Pedido #${orderId} y descontar las unidades de tu stock propio?`)) return;
 
     confirmBtn.disabled = true;
     confirmBtn.textContent = "Confirmando...";
@@ -422,7 +466,6 @@ el.ordersList.addEventListener("click", async (e) => {
     return;
   }
 
-  // Cancelar pedido (no toca stock)
   const cancelBtn = e.target.closest("[data-cancel-order]");
   if (cancelBtn) {
     const orderId = Number(cancelBtn.dataset.cancelOrder);
@@ -436,7 +479,6 @@ el.ordersList.addEventListener("click", async (e) => {
     return;
   }
 
-  // Eliminar del historial
   const delBtn = e.target.closest("[data-delete-order]");
   if (delBtn) {
     const orderId = Number(delBtn.dataset.deleteOrder);
@@ -451,7 +493,7 @@ el.ordersList.addEventListener("click", async (e) => {
 });
 
 // =========================================================
-// TAB 2: STOCK Y SABORES
+// TAB 2: CATÁLOGO Y STOCK (VAPES, CARGADORES, AIRPODS)
 // =========================================================
 async function cargarProductosAdmin() {
   const { data, error } = await sb
@@ -467,6 +509,7 @@ async function cargarProductosAdmin() {
 
   adminState.productos = (data || []).map((p) => ({
     ...p,
+    categoria: p.categoria || "vapes",
     sabores: (p.sabores || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
   }));
 
@@ -480,7 +523,7 @@ function poblarFiltroMarcas() {
   const actual = adminState.marca;
   el.adminBrandFilter.innerHTML =
     `<option value="all">Todas las marcas</option>` +
-    marcas.map((m) => `<option value="${m}" ${m === actual ? "selected" : ""}>${m}</option>`).join("");
+    marcas.map((m) => `<option value="${escapeHTML(m)}" ${m === actual ? "selected" : ""}>${escapeHTML(m)}</option>`).join("");
 }
 
 function pillEstadoHTML(s) {
@@ -493,17 +536,19 @@ function renderListaProductos() {
   const q = normalizarTexto(adminState.busqueda);
 
   const filtrados = adminState.productos.filter((p) => {
+    if (adminState.categoria !== "all" && p.categoria !== adminState.categoria) return false;
     if (adminState.marca !== "all" && p.marca !== adminState.marca) return false;
     if (!q) return true;
     return (
       normalizarTexto(p.nombre).includes(q) ||
       normalizarTexto(p.marca).includes(q) ||
+      normalizarTexto(labelCategoria(p.categoria)).includes(q) ||
       p.sabores.some((s) => normalizarTexto(s.nombre).includes(q))
     );
   });
 
   if (filtrados.length === 0) {
-    el.adminProductList.innerHTML = `<p class="muted">No hay modelos que coincidan con la búsqueda.</p>`;
+    el.adminProductList.innerHTML = `<p class="muted">No hay productos que coincidan con la búsqueda.</p>`;
     return;
   }
 
@@ -512,12 +557,13 @@ function renderListaProductos() {
       const abierto = adminState.abiertos.has(p.id) || q.length > 0;
       const enStock = p.sabores.filter((s) => s.stock_propio > 0).length;
       const enProv = p.sabores.filter((s) => s.disponible_proveedor).length;
-      const precioARS = formatARS(calcularPrecioPublico(p.costo_usd));
+      const precioARS = formatARS(calcularPrecioPublicoAdmin(p));
+      const usaPrecioFijo = p.precio_ars_fijo && Number(p.precio_ars_fijo) > 0;
 
       const filasSabores = p.sabores
         .map((s) => {
           return `
-            <div class="flavor-row" data-sabor-id="${s.id}" data-prod-id="${p.id}">
+            <div class="flavor-row" data-sabor-id="${s.id}" data-prod-id="${escapeHTML(p.id)}">
               <div class="flavor-row__info">
                 <span class="flavor-row__name">${escapeHTML(s.nombre)}</span>
                 ${pillEstadoHTML(s)}
@@ -529,57 +575,84 @@ function renderListaProductos() {
                 <button type="button" data-stock-delta="1" aria-label="Sumar stock">+</button>
               </div>
 
-              <label class="switch-wrap" title="¿Disponible hoy en la lista del proveedor?">
+              <label class="switch-wrap" title="¿Disponible hoy en proveedor / a pedido?">
                 <input type="checkbox" data-toggle-prov ${s.disponible_proveedor ? "checked" : ""} />
                 <span>Proveedor</span>
               </label>
 
-              <button type="button" class="del-btn" data-del-sabor title="Eliminar sabor">&times;</button>
+              <button type="button" class="del-btn" data-del-sabor title="Eliminar opción">&times;</button>
             </div>
           `;
         })
         .join("");
 
+      const detallePuffs = p.categoria === "vapes" && p.puffs > 0 ? ` · ${p.puffs / 1000}K` : "";
+
       return `
-        <article class="model-card" data-model-id="${p.id}">
-          <div class="model-card__head" data-toggle-model="${p.id}">
+        <article class="model-card" data-model-id="${escapeHTML(p.id)}">
+          <div class="model-card__head" data-toggle-model="${escapeHTML(p.id)}">
             <div class="model-card__title-wrap">
-              <img src="${p.imagen || ""}" alt="" class="model-card__thumb" onerror="this.style.visibility='hidden'" />
+              <img src="${escapeHTML(p.imagen || "")}" alt="" class="model-card__thumb" onerror="this.style.visibility='hidden'" />
               <div>
-                <div class="model-card__name">${escapeHTML(p.nombre)} ${p.activo ? "" : "(OCULTO)"}</div>
+                <div class="model-card__name">
+                  ${escapeHTML(p.nombre)}
+                  <span class="cat-badge">${escapeHTML(labelCategoria(p.categoria))}</span>
+                  ${p.activo ? "" : "<span class='pill pill--danger'>OCULTO</span>"}
+                </div>
                 <div class="model-card__meta">
-                  ${escapeHTML(p.marca)} · ${p.puffs / 1000}K · Público: <strong>${precioARS}</strong> · Stock propio: ${enStock} · Proveedor: ${enProv}/${p.sabores.length}
+                  ${escapeHTML(p.marca)}${detallePuffs} · Público: <strong>${precioARS}</strong> ${usaPrecioFijo ? "(fijo ARS)" : "(USD +30%)"} · Stock: ${enStock} · Prov: ${enProv}/${p.sabores.length}
                 </div>
               </div>
             </div>
 
             <div class="model-card__controls" onclick="event.stopPropagation()">
-              <div class="price-editor">
-                <span>USD</span>
-                <input type="number" step="0.01" min="0" value="${Number(p.costo_usd).toFixed(2)}" data-cost-input="${p.id}" />
-                <button type="button" class="btn btn--ghost btn--sm" data-save-cost="${p.id}">Guardar</button>
-              </div>
-              <button type="button" class="btn btn--ghost btn--sm" data-toggle-model="${p.id}">
-                ${abierto ? "▲ Ocultar" : "▼ Sabores"}
+              ${
+                p.categoria === "vapes"
+                  ? `<div class="price-editor">
+                      <span>USD</span>
+                      <input type="number" step="0.01" min="0" value="${Number(p.costo_usd || 0).toFixed(2)}" data-cost-input="${escapeHTML(p.id)}" />
+                      <button type="button" class="btn btn--ghost btn--sm" data-save-cost="${escapeHTML(p.id)}">Guardar</button>
+                    </div>`
+                  : `<div class="price-editor">
+                      <span>$ ARS</span>
+                      <input type="number" step="100" min="0" value="${usaPrecioFijo ? Number(p.precio_ars_fijo) : calcularPrecioPublicoAdmin(p)}" data-ars-input="${escapeHTML(p.id)}" />
+                      <button type="button" class="btn btn--ghost btn--sm" data-save-ars="${escapeHTML(p.id)}">Guardar</button>
+                    </div>`
+              }
+              <button type="button" class="btn btn--ghost btn--sm" data-toggle-model="${escapeHTML(p.id)}">
+                ${abierto ? "▲ Ocultar" : "▼ Editar / Stock"}
               </button>
             </div>
           </div>
 
           <div class="model-card__body" ${abierto ? "" : "hidden"}>
+            <!-- Edición rápida de foto y precio alternativo -->
+            <div class="product-edit-bar">
+              <label class="field-label">
+                <span>Foto (ruta local img/productos/... o URL https://...)</span>
+                <input type="text" class="input" value="${escapeHTML(p.imagen || "")}" data-img-input="${escapeHTML(p.id)}" />
+              </label>
+              <label class="field-label">
+                <span>${p.categoria === "vapes" ? "Precio fijo ARS (0 = usar USD)" : "Costo USD referencia"}</span>
+                <input type="number" step="${p.categoria === "vapes" ? "100" : "0.01"}" min="0" value="${p.categoria === "vapes" ? (p.precio_ars_fijo || 0) : Number(p.costo_usd || 0).toFixed(2)}" data-alt-price-input="${escapeHTML(p.id)}" />
+              </label>
+              <button type="button" class="btn btn--ghost btn--sm" data-save-meta="${escapeHTML(p.id)}">Guardar datos</button>
+            </div>
+
             <div class="model-quick-bar">
               <div class="add-flavor-row">
-                <input type="text" class="input" placeholder="Agregar nuevo sabor a ${escapeHTML(p.nombre)}..." data-new-flavor-input="${p.id}" />
-                <button type="button" class="btn btn--primary btn--sm" data-add-flavor="${p.id}">+ Agregar</button>
+                <input type="text" class="input" placeholder="Agregar nueva opción/sabor a ${escapeHTML(p.nombre)}..." data-new-flavor-input="${escapeHTML(p.id)}" />
+                <button type="button" class="btn btn--primary btn--sm" data-add-flavor="${escapeHTML(p.id)}">+ Agregar</button>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn--ghost btn--sm" data-bulk-prov="${p.id}" data-val="true">Todos prov. ON</button>
-                <button type="button" class="btn btn--ghost btn--sm" data-bulk-prov="${p.id}" data-val="false">Todos prov. OFF</button>
-                <button type="button" class="btn btn--ghost btn--sm" data-toggle-active="${p.id}">
+                <button type="button" class="btn btn--ghost btn--sm" data-bulk-prov="${escapeHTML(p.id)}" data-val="true">Todos prov. ON</button>
+                <button type="button" class="btn btn--ghost btn--sm" data-bulk-prov="${escapeHTML(p.id)}" data-val="false">Todos prov. OFF</button>
+                <button type="button" class="btn btn--ghost btn--sm" data-toggle-active="${escapeHTML(p.id)}">
                   ${p.activo ? "Ocultar modelo" : "Mostrar modelo"}
                 </button>
               </div>
             </div>
-            ${filasSabores || `<p class="muted">Sin sabores cargados todavía.</p>`}
+            ${filasSabores || `<p class="muted">Sin variantes cargadas todavía.</p>`}
           </div>
         </article>
       `;
@@ -597,6 +670,7 @@ el.adminProductList.addEventListener("click", async (e) => {
     return;
   }
 
+  // Guardar costo USD
   const saveCostBtn = e.target.closest("[data-save-cost]");
   if (saveCostBtn) {
     const prodId = saveCostBtn.dataset.saveCost;
@@ -612,6 +686,47 @@ el.adminProductList.addEventListener("click", async (e) => {
     return;
   }
 
+  // Guardar precio fijo ARS (para cargadores y AirPods)
+  const saveArsBtn = e.target.closest("[data-save-ars]");
+  if (saveArsBtn) {
+    const prodId = saveArsBtn.dataset.saveArs;
+    const input = el.adminProductList.querySelector(`[data-ars-input="${prodId}"]`);
+    const nuevoArs = Math.round(Number(input.value));
+    if (isNaN(nuevoArs) || nuevoArs <= 0) return toast("Ingresá un precio en $ ARS válido");
+    const { error } = await sb.from("productos").update({ precio_ars_fijo: nuevoArs }).eq("id", prodId);
+    if (error) return toast("Error guardando precio ARS: " + error.message);
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (prod) prod.precio_ars_fijo = nuevoArs;
+    toast(`Precio actualizado a ${formatARS(nuevoArs)}`);
+    renderListaProductos();
+    return;
+  }
+
+  // Guardar foto y precio alternativo
+  const saveMetaBtn = e.target.closest("[data-save-meta]");
+  if (saveMetaBtn) {
+    const prodId = saveMetaBtn.dataset.saveMeta;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    const nuevaImg = el.adminProductList.querySelector(`[data-img-input="${prodId}"]`).value.trim();
+    const altVal = Number(el.adminProductList.querySelector(`[data-alt-price-input="${prodId}"]`).value);
+
+    const payload = { imagen: nuevaImg || null };
+    if (prod.categoria === "vapes") {
+      payload.precio_ars_fijo = altVal > 0 ? Math.round(altVal) : null;
+    } else if (!isNaN(altVal) && altVal >= 0) {
+      payload.costo_usd = altVal;
+    }
+
+    const { error } = await sb.from("productos").update(payload).eq("id", prodId);
+    if (error) return toast("Error guardando datos: " + error.message);
+    Object.assign(prod, payload);
+    toast("Datos del producto actualizados");
+    renderListaProductos();
+    return;
+  }
+
   const toggleActBtn = e.target.closest("[data-toggle-active]");
   if (toggleActBtn) {
     const prodId = toggleActBtn.dataset.toggleActive;
@@ -621,7 +736,7 @@ el.adminProductList.addEventListener("click", async (e) => {
     const { error } = await sb.from("productos").update({ activo: nuevoEstado }).eq("id", prodId);
     if (error) return toast("Error: " + error.message);
     prod.activo = nuevoEstado;
-    toast(nuevoEstado ? "Modelo visible en la tienda" : "Modelo ocultado de la tienda");
+    toast(nuevoEstado ? "Producto visible en la tienda" : "Producto ocultado de la tienda");
     renderKPIs();
     renderListaProductos();
     return;
@@ -658,7 +773,7 @@ el.adminProductList.addEventListener("click", async (e) => {
       prod.sabores.push(data);
       prod.sabores.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
     }
-    toast(`Sabor "${nombre}" agregado`);
+    toast(`Opción "${nombre}" agregada`);
     renderKPIs();
     renderListaProductos();
     return;
@@ -694,12 +809,12 @@ el.adminProductList.addEventListener("click", async (e) => {
     const prod = adminState.productos.find((p) => p.id === prodId);
     const sabor = prod?.sabores.find((s) => s.id === saborId);
     if (!sabor) return;
-    if (!confirm(`¿Eliminar el sabor "${sabor.nombre}" de ${prod.nombre}?`)) return;
+    if (!confirm(`¿Eliminar "${sabor.nombre}" de ${prod.nombre}?`)) return;
 
     const { error } = await sb.from("sabores").delete().eq("id", saborId);
     if (error) return toast("Error eliminando: " + error.message);
     prod.sabores = prod.sabores.filter((s) => s.id !== saborId);
-    toast("Sabor eliminado");
+    toast("Opción eliminada");
     renderKPIs();
     renderListaProductos();
   }
@@ -729,6 +844,10 @@ el.adminSearch.addEventListener("input", (e) => {
   adminState.busqueda = e.target.value;
   renderListaProductos();
 });
+el.adminCategoryFilter.addEventListener("change", (e) => {
+  adminState.categoria = e.target.value;
+  renderListaProductos();
+});
 el.adminBrandFilter.addEventListener("change", (e) => {
   adminState.marca = e.target.value;
   renderListaProductos();
@@ -739,118 +858,430 @@ el.refreshBtn.addEventListener("click", async () => {
 });
 
 // =========================================================
-// TAB 3: IMPORTADOR DE PDF DEL PROVEEDOR
+// TAB 3: CÓDIGOS DE DESCUENTO (CREAR, EDITAR, ACTIVAR, DESACTIVAR)
 // =========================================================
-const MODEL_ALIASES = {
-  "elfbar-40k-sweet-king": ["sweet king"],
-  "elfbar-50k": ["elfbar 50k"],
-  "elfbar-40k-trio": ["40k trio"],
-  "elfbar-45k": ["elfbar 45k"],
-  "elfbar-eb-create-40k-pro": ["eb create", "40k pro"],
-  "elfbar-15k": ["elfbar 15k", "bc15k"],
+async function cargarDescuentosAdmin() {
+  const { data, error } = await sb
+    .from("codigos_descuento")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    if (error.message.includes("relation") || error.message.includes("does not exist")) {
+      el.discountsList.innerHTML = `
+        <div class="empty-box">
+          Ejecutá <code>supabase_v2_actualizacion.sql</code> en el SQL Editor de Supabase para habilitar los códigos de descuento.
+        </div>
+      `;
+    } else {
+      toast("Error cargando descuentos: " + error.message);
+    }
+    return;
+  }
+
+  adminState.descuentos = data || [];
+  renderDescuentos();
+}
+
+function describirReglaDescuento(d) {
+  const alcance = d.solo_vapes ? "Solo Vapes" : "Toda la tienda";
+  if (d.tipo === "porcentaje") return `${Number(d.valor)}% OFF · ${alcance}`;
+  if (d.tipo === "monto_unidad") return `${formatARS(d.valor)} / unidad · ${alcance}`;
+  return `${formatARS(d.valor)} fijo total · ${alcance}`;
+}
+
+function renderDescuentos() {
+  if (adminState.descuentos.length === 0) {
+    el.discountsList.innerHTML = `<div class="empty-box">Todavía no creaste ningún código de descuento.</div>`;
+    return;
+  }
+
+  el.discountsList.innerHTML = adminState.descuentos
+    .map((d) => {
+      const estadoPill = d.activo
+        ? `<span class="pill pill--stock">Activo</span>`
+        : `<span class="pill pill--agotado">Desactivado</span>`;
+
+      return `
+        <div class="discount-card ${d.activo ? "" : "discount-card--inactive"}">
+          <div class="discount-card__top">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="discount-code">${escapeHTML(d.codigo)}</span>
+                ${estadoPill}
+              </div>
+              <div class="muted" style="margin-top:4px;">
+                <strong>${escapeHTML(describirReglaDescuento(d))}</strong>
+                ${d.descripcion ? ` — ${escapeHTML(d.descripcion)}` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="discount-card__actions">
+            <button type="button" class="btn btn--ghost btn--sm" data-edit-dc="${d.id}">Editar</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-toggle-dc="${d.id}">
+              ${d.activo ? "Desactivar" : "Activar"}
+            </button>
+            <button type="button" class="btn btn--danger btn--sm" data-del-dc="${d.id}">Eliminar</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function resetFormularioDescuento() {
+  el.discountForm.reset();
+  el.dcEditId.value = "";
+  el.dcSoloVapes.checked = true;
+  el.dcActivo.checked = true;
+  el.discountFormTitle.textContent = "Crear código de descuento";
+  el.dcSubmitBtn.textContent = "Crear código";
+  el.cancelEditDiscountBtn.hidden = true;
+  actualizarLabelValorDescuento();
+}
+
+function actualizarLabelValorDescuento() {
+  const tipo = el.dcTipo.value;
+  if (tipo === "porcentaje") {
+    el.dcValorLabel.textContent = "Porcentaje de descuento (%) *";
+    el.dcValor.placeholder = "Ej: 15";
+  } else if (tipo === "monto_unidad") {
+    el.dcValorLabel.textContent = "Descuento por unidad ($ ARS) *";
+    el.dcValor.placeholder = "Ej: 3000";
+  } else {
+    el.dcValorLabel.textContent = "Descuento fijo total ($ ARS) *";
+    el.dcValor.placeholder = "Ej: 5000";
+  }
+}
+
+el.dcTipo.addEventListener("change", actualizarLabelValorDescuento);
+el.cancelEditDiscountBtn.addEventListener("click", resetFormularioDescuento);
+el.refreshDiscountsBtn.addEventListener("click", async () => {
+  await cargarDescuentosAdmin();
+  toast("Códigos actualizados");
+});
+
+el.discountForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!sb) return;
+
+  const codigo = el.dcCodigo.value.trim().toUpperCase().replace(/\s+/g, "");
+  const descripcion = el.dcDescripcion.value.trim();
+  const tipo = el.dcTipo.value;
+  const valor = Number(el.dcValor.value);
+  const solo_vapes = el.dcSoloVapes.checked;
+  const activo = el.dcActivo.checked;
+  const editId = el.dcEditId.value ? Number(el.dcEditId.value) : null;
+
+  if (!codigo || codigo.length < 2) return toast("El código debe tener al menos 2 caracteres");
+  if (isNaN(valor) || valor <= 0) return toast("Ingresá un valor mayor a 0");
+  if (tipo === "porcentaje" && valor > 95) return toast("El porcentaje no puede superar 95%");
+
+  el.dcSubmitBtn.disabled = true;
+
+  try {
+    const payload = {
+      codigo,
+      descripcion: descripcion || null,
+      tipo,
+      valor,
+      solo_vapes,
+      activo,
+      updated_at: new Date().toISOString()
+    };
+
+    if (editId) {
+      const { error } = await sb.from("codigos_descuento").update(payload).eq("id", editId);
+      if (error) throw error;
+      toast(`Código ${codigo} actualizado`);
+    } else {
+      const { error } = await sb.from("codigos_descuento").insert(payload);
+      if (error) throw error;
+      toast(`Código ${codigo} creado`);
+    }
+
+    resetFormularioDescuento();
+    await cargarDescuentosAdmin();
+  } catch (err) {
+    toast("Error guardando código: " + err.message);
+  } finally {
+    el.dcSubmitBtn.disabled = false;
+  }
+});
+
+el.discountsList.addEventListener("click", async (e) => {
+  const editBtn = e.target.closest("[data-edit-dc]");
+  if (editBtn) {
+    const id = Number(editBtn.dataset.editDc);
+    const d = adminState.descuentos.find((x) => x.id === id);
+    if (!d) return;
+
+    el.dcEditId.value = String(d.id);
+    el.dcCodigo.value = d.codigo;
+    el.dcDescripcion.value = d.descripcion || "";
+    el.dcTipo.value = d.tipo;
+    el.dcValor.value = d.valor;
+    el.dcSoloVapes.checked = Boolean(d.solo_vapes);
+    el.dcActivo.checked = Boolean(d.activo);
+    el.discountFormTitle.textContent = `Editando código: ${d.codigo}`;
+    el.dcSubmitBtn.textContent = "Guardar cambios";
+    el.cancelEditDiscountBtn.hidden = false;
+    actualizarLabelValorDescuento();
+    el.dcCodigo.focus();
+    return;
+  }
+
+  const toggleBtn = e.target.closest("[data-toggle-dc]");
+  if (toggleBtn) {
+    const id = Number(toggleBtn.dataset.toggleDc);
+    const d = adminState.descuentos.find((x) => x.id === id);
+    if (!d) return;
+    const nuevoEstado = !d.activo;
+    const { error } = await sb
+      .from("codigos_descuento")
+      .update({ activo: nuevoEstado, updated_at: new Date().toISOString() })
+      .eq("id", id);
+    if (error) return toast("Error: " + error.message);
+    d.activo = nuevoEstado;
+    renderDescuentos();
+    toast(nuevoEstado ? `Código ${d.codigo} activado` : `Código ${d.codigo} desactivado`);
+    return;
+  }
+
+  const delBtn = e.target.closest("[data-del-dc]");
+  if (delBtn) {
+    const id = Number(delBtn.dataset.delDc);
+    const d = adminState.descuentos.find((x) => x.id === id);
+    if (!d) return;
+    if (!confirm(`¿Eliminar el código "${d.codigo}"?`)) return;
+    const { error } = await sb.from("codigos_descuento").delete().eq("id", id);
+    if (error) return toast("Error eliminando: " + error.message);
+    if (Number(el.dcEditId.value) === id) resetFormularioDescuento();
+    await cargarDescuentosAdmin();
+    toast(`Código ${d.codigo} eliminado`);
+  }
+});
+
+// =========================================================
+// TAB 4: IMPORTADOR DE PDF DEL PROVEEDOR (CORREGIDO + ANTI-BORRADO)
+// =========================================================
+const MODEL_ALIASES_COMPACT = {
+  "elfbar-40k-sweet-king": ["sweetking"],
+  "elfbar-50k": ["elfbar50k"],
+  "elfbar-40k-trio": ["40ktrio"],
+  "elfbar-45k": ["elfbar45k"],
+  "elfbar-eb-create-40k-pro": ["ebcreate", "40kpro"],
+  "elfbar-15k": ["elfbar15k", "bc15k"],
   "elfbar-te6000": ["te6000"],
   "elfbar-rabbeats-50k": ["rabbeats", "rc50000"],
-  "elfbar-30k-te": ["30k te", "te30k"],
-  "flavor-beast-ice-50k": ["flavor beast"],
-  "ignite-v400-sweet": ["v400 sweet"],
-  "ignite-v400-ice": ["v400 ice"],
-  "ignite-v400-mix": ["v400 mix"],
-  "ignite-v500": ["ignite v500", "v500"],
-  "ignite-v300": ["ignite v300", "v300"],
-  "dinner-galaxy-60k": ["dinner galaxy", "galaxy 60k"],
-  "dinner-20k": ["dinner 20k", "dinner lady luma"],
+  "elfbar-30k-te": ["30kte", "te30k"],
+  "flavor-beast-ice-50k": ["flavorbeast"],
+  "ignite-v400-sweet": ["v400sweet"],
+  "ignite-v400-ice": ["v400ice"],
+  "ignite-v400-mix": ["v400mix"],
+  "ignite-v500": ["ignitev500", "v500"],
+  "ignite-v300": ["ignitev300", "v300"],
+  "dinner-galaxy-60k": ["dinnergalaxy", "galaxy60k"],
+  "dinner-20k": ["dinner20k", "dinnerladyluma"],
   "luffbar-40k": ["luffbar"],
-  "life-pod-40k": ["life pod 40000", "life pod 40k", "life pod"],
-  "blacksheep-25k": ["blacksheep 25k", "black sheep 25k"],
-  "blacksheep-15k": ["blacksheep 15k", "black sheep 15k"]
+  "life-pod-40k": ["lifepod40000", "lifepod40k", "lifepod"],
+  "blacksheep-25k": ["blacksheep25k"],
+  "blacksheep-15k": ["blacksheep15k"]
 };
 
-function identificarProductoEnPagina(textoNorm) {
-  for (const prod of adminState.productos) {
-    const aliases = MODEL_ALIASES[prod.id] || [];
-    if (aliases.some((a) => textoNorm.includes(a))) return prod;
+function identificarVapeEnPagina(streamCompact, vapes) {
+  for (const prod of vapes) {
+    const aliases = MODEL_ALIASES_COMPACT[prod.id] || [];
+    if (aliases.some((a) => streamCompact.includes(a))) return prod;
   }
-  for (const prod of adminState.productos) {
-    if (textoNorm.includes(normalizarTexto(prod.nombre))) return prod;
+  for (const prod of vapes) {
+    const compNombre = compactarParaPDF(prod.nombre);
+    if (compNombre && streamCompact.includes(compNombre)) return prod;
   }
   return null;
 }
 
-function extraerPrecio5Unidades(textoOriginal) {
-  const match = textoOriginal.match(/5\s*unidades\s*=\s*\$?\s*(\d+(?:[.,]\d+)?)/i);
-  if (!match) return null;
-  const num = parseFloat(match[1].replace(",", "."));
-  return isNaN(num) ? null : num;
+async function abrirDocumentoPDF(buffer) {
+  if (typeof pdfjsLib === "undefined") {
+    throw new Error("La librería PDF.js no pudo cargarse. Revisá tu conexión a internet.");
+  }
+  try {
+    return await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+  } catch (workerErr) {
+    // Fallback sin worker (útil si el navegador bloquea el worker CDN o al abrir desde file://)
+    console.warn("Reintentando lectura de PDF sin worker:", workerErr);
+    return await pdfjsLib.getDocument({ data: buffer.slice(0), disableWorker: true }).promise;
+  }
 }
 
+/**
+ * Extrae cada página en dos formas:
+ * 1) streamCompact: orden del stream PDF sin espacios (mantiene intactos los títulos curvos de Canva)
+ * 2) lineCompacts + price5: agrupa ítems horizontales por coordenada Y (±4pt) y ordena por X,
+ *    eliminando los espacios internos de Canva y evitando falsos positivos entre sabores similares
+ *    (ej: WATERMELON vs STRAWBERRY WATERMELON) y errores de concatenación de precios.
+ */
 async function extraerPaginasPDF(file) {
   const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+  const pdf = await abrirDocumentoPDF(buffer);
   const paginas = [];
+  let totalCaracteres = 0;
 
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const textoPlano = content.items
-      .filter((it) => it.str && it.str.trim())
-      .map((it) => it.str.trim())
-      .join("\n");
+    const rawItems = (content.items || []).filter((it) => it.str && it.str.trim());
+
+    // 1. Texto en orden de stream (para detectar el modelo aunque el título sea curvo)
+    const streamRaw = rawItems.map((it) => it.str).join("");
+    totalCaracteres += streamRaw.replace(/\s+/g, "").length;
+    const streamCompact = compactarParaPDF(streamRaw);
+
+    // 2. Reconstruir líneas horizontales agrupando por coordenada Y (transform[5])
+    const sortedItems = rawItems
+      .map((it) => ({
+        str: it.str,
+        x: Array.isArray(it.transform) ? it.transform[4] : 0,
+        y: Array.isArray(it.transform) ? it.transform[5] : 0
+      }))
+      .sort((a, b) => {
+        if (Math.abs(b.y - a.y) > 4) return b.y - a.y;
+        return a.x - b.x;
+      });
+
+    const gruposY = [];
+    for (const item of sortedItems) {
+      const last = gruposY[gruposY.length - 1];
+      if (!last || Math.abs(last.y - item.y) > 4) {
+        gruposY.push({ y: item.y, items: [item] });
+      } else {
+        last.items.push(item);
+      }
+    }
+
+    const lineCompacts = new Set();
+    let price5 = null;
+
+    for (const grp of gruposY) {
+      grp.items.sort((a, b) => a.x - b.x);
+      const rawLine = grp.items.map((it) => it.str).join("");
+      const sinEspacios = rawLine.replace(/\s+/g, "").toLowerCase();
+
+      // Precio de 5 unidades estrictamente en su propia línea horizontal
+      const mPrice = sinEspacios.match(/^5unidades=\$?(\d+(?:[.,]\d+)?)$/);
+      if (mPrice) {
+        const parsed = parseFloat(mPrice[1].replace(",", "."));
+        if (!isNaN(parsed) && parsed > 0) price5 = parsed;
+      }
+
+      const comp = compactarParaPDF(rawLine);
+      const compSinCantidad = comp.replace(/^\d+/, "");
+      if (comp) {
+        lineCompacts.add(comp);
+        lineCompacts.add(comp.replace(/\//g, ""));
+      }
+      if (compSinCantidad) {
+        lineCompacts.add(compSinCantidad);
+        lineCompacts.add(compSinCantidad.replace(/\//g, ""));
+      }
+    }
 
     paginas.push({
       numero: i,
-      texto: textoPlano,
-      norm: normalizarSaborParaMatch(textoPlano)
+      streamCompact,
+      lineCompacts,
+      price5
     });
   }
-  return paginas;
+
+  return { paginas, totalCaracteres };
+}
+
+function mostrarErrorPDF(mensaje) {
+  el.pdfProgress.hidden = true;
+  el.pdfPreview.hidden = true;
+  el.pdfErrorBox.hidden = false;
+  el.pdfErrorBox.innerHTML = mensaje;
+  adminState.pdfAnalisis = null;
 }
 
 async function analizarPDFProveedor(file) {
-  if (!file || file.type !== "application/pdf") {
-    toast("Seleccioná un archivo PDF válido");
+  el.pdfErrorBox.hidden = true;
+  el.pdfPreview.hidden = true;
+
+  if (!file || (file.type && file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf"))) {
+    mostrarErrorPDF("<strong>Archivo inválido:</strong> seleccioná un archivo con extensión <code>.pdf</code>. No se modificó ningún dato.");
     return;
   }
 
-  el.pdfPreview.hidden = true;
+  const vapes = adminState.productos.filter((p) => p.categoria === "vapes");
+  if (vapes.length === 0) {
+    mostrarErrorPDF("<strong>No hay vapes cargados</strong> en la base de datos para comparar.");
+    return;
+  }
+
   el.pdfProgress.hidden = false;
-  el.pdfProgress.textContent = `Leyendo "${file.name}"...`;
+  el.pdfProgress.textContent = `Analizando "${file.name}"...`;
 
   try {
-    const paginas = await extraerPaginasPDF(file);
+    const { paginas, totalCaracteres } = await extraerPaginasPDF(file);
+
+    // PROTECCIÓN #1: PDF vacío o escaneado como imagen sin capa de texto
+    if (paginas.length === 0 || totalCaracteres < 30) {
+      mostrarErrorPDF(
+        "<strong>Lectura bloqueada (PDF vacío o sin texto):</strong> este archivo no contiene texto legible (puede estar vacío o escaneado como imagen). " +
+        "<strong>No se modificó ni borró ningún sabor</strong> de tu catálogo."
+      );
+      return;
+    }
+
     const encontradosPorProd = new Map();
+    let totalSaboresDetectados = 0;
 
     for (const pag of paginas) {
-      if (pag.norm.includes("catalogo mayorista") && !pag.norm.includes("5 unidades")) continue;
+      // Omitir carátula
+      if (pag.streamCompact.includes("catalogomayorista") && pag.price5 === null) continue;
 
-      const prod = identificarProductoEnPagina(pag.norm);
+      const prod = identificarVapeEnPagina(pag.streamCompact, vapes);
       if (!prod) continue;
 
-      const precio5 = extraerPrecio5Unidades(pag.texto);
       const saboresActivosHoy = new Set();
-
       for (const s of prod.sabores) {
-        const claveSabor = normalizarSaborParaMatch(s.nombre);
-        const sinBarra = claveSabor.replace(/\s*\/\s*/g, " ");
-        const normSinBarra = pag.norm.replace(/\s*\/\s*/g, " ");
-        if (pag.norm.includes(claveSabor) || normSinBarra.includes(sinBarra)) {
+        const clave = compactarParaPDF(s.nombre);
+        if (!clave) continue;
+        if (pag.lineCompacts.has(clave) || pag.lineCompacts.has(clave.replace(/\//g, ""))) {
           saboresActivosHoy.add(s.id);
         }
       }
 
+      totalSaboresDetectados += saboresActivosHoy.size;
+
       encontradosPorProd.set(prod.id, {
         prod,
         pagina: pag.numero,
-        precio5,
+        precio5: pag.price5,
         saboresActivosHoy
       });
     }
 
+    // PROTECCIÓN #2: Si no se reconoció ningún modelo ni ningún sabor, BLOQUEAR totalmente
+    if (encontradosPorProd.size === 0 || totalSaboresDetectados === 0) {
+      mostrarErrorPDF(
+        `<strong>Lectura bloqueada por seguridad:</strong> se leyeron ${paginas.length} páginas de "${escapeHTML(file.name)}", ` +
+        `pero se reconocieron <strong>${encontradosPorProd.size} modelos</strong> y <strong>${totalSaboresDetectados} sabores</strong>. ` +
+        `Para proteger tu tienda, <strong>se bloqueó la actualización y no se modificó ningún sabor existente.</strong>`
+      );
+      return;
+    }
+
+    // Construir plan de cambios únicamente sobre categoría VAPES
     const cambiosPorModelo = [];
     let totalActivar = 0;
-    let totalApagar = 0;
+    let totalApagarEnDetectados = 0;
+    let totalApagarEnAusentes = 0;
     let totalPreciosCambiados = 0;
 
-    for (const prod of adminState.productos) {
+    for (const prod of vapes) {
       const match = encontradosPorProd.get(prod.id);
       const activar = [];
       const apagar = [];
@@ -862,7 +1293,8 @@ async function analizarPDFProveedor(file) {
           totalActivar++;
         } else if (!vinoEnPDF && s.disponible_proveedor) {
           apagar.push(s);
-          totalApagar++;
+          if (match) totalApagarEnDetectados++;
+          else totalApagarEnAusentes++;
         }
       }
 
@@ -876,6 +1308,7 @@ async function analizarPDFProveedor(file) {
         prod,
         encontradoEnPDF: Boolean(match),
         pagina: match?.pagina || null,
+        saboresDetectadosEnModelo: match ? match.saboresActivosHoy.size : 0,
         activar,
         apagar,
         precioCambio
@@ -883,11 +1316,15 @@ async function analizarPDFProveedor(file) {
     }
 
     adminState.pdfAnalisis = {
+      valido: true,
       nombreArchivo: file.name,
       totalPaginas: paginas.length,
       modelosReconocidos: encontradosPorProd.size,
+      totalVapesCatalogo: vapes.length,
+      totalSaboresDetectados,
       totalActivar,
-      totalApagar,
+      totalApagarEnDetectados,
+      totalApagarEnAusentes,
       totalPreciosCambiados,
       cambiosPorModelo
     };
@@ -896,19 +1333,30 @@ async function analizarPDFProveedor(file) {
     el.pdfProgress.hidden = true;
     el.pdfPreview.hidden = false;
   } catch (err) {
-    console.error(err);
-    el.pdfProgress.textContent = "No se pudo leer el PDF: " + err.message;
+    console.error("Error procesando PDF:", err);
+    mostrarErrorPDF(
+      `<strong>Error leyendo el PDF:</strong> ${escapeHTML(err.message || "Error inesperado")}. ` +
+      `<strong>No se realizó ningún cambio</strong> en tus sabores.`
+    );
   }
 }
 
 function renderPreviewPDF() {
   const info = adminState.pdfAnalisis;
-  if (!info) return;
+  if (!info || !info.valido) return;
+
+  const apagarFaltantes = el.optDisableMissing.checked;
+  const apagarAusentes = el.optDisableMissingModels.checked;
+  const totalApagarEfectivo =
+    (apagarFaltantes ? info.totalApagarEnDetectados : 0) +
+    (apagarAusentes ? info.totalApagarEnAusentes : 0);
 
   el.pdfSummaryText.innerHTML =
-    `Leídas <strong>${info.totalPaginas} páginas</strong> (${info.modelosReconocidos} modelos reconocidos). ` +
-    `A activar en proveedor: <strong>+${info.totalActivar}</strong> · ` +
-    `No vinieron hoy: <strong>-${info.totalApagar}</strong>` +
+    `Lectura validada: <strong>${info.totalPaginas} páginas</strong> · ` +
+    `<strong>${info.modelosReconocidos}/${info.totalVapesCatalogo} modelos de vape</strong> reconocidos · ` +
+    `<strong>${info.totalSaboresDetectados} sabores</strong> detectados en el PDF. ` +
+    `Cambios a aplicar: <strong>+${info.totalActivar} a activar</strong> · ` +
+    `<strong>−${totalApagarEfectivo} a apagar en proveedor</strong>` +
     (info.totalPreciosCambiados > 0
       ? ` · Precios USD distintos: <strong>${info.totalPreciosCambiados}</strong>`
       : "");
@@ -918,26 +1366,40 @@ function renderPreviewPDF() {
   );
 
   if (relevantes.length === 0) {
-    el.pdfDiffList.innerHTML = `<div class="diff-card">¡Tu base de datos ya está 100% igual a este PDF! No hay cambios pendientes.</div>`;
+    el.pdfDiffList.innerHTML = `
+      <div class="diff-card">
+        <strong>¡Catálogo sincronizado al 100%!</strong> Todos los ${info.totalSaboresDetectados} sabores leídos del PDF coinciden con tu base de datos actual. No hay cambios pendientes.
+      </div>
+    `;
+    el.applyPdfBtn.disabled = true;
+    el.applyPdfBtn.textContent = "Sin cambios por aplicar";
     return;
   }
+
+  el.applyPdfBtn.disabled = false;
+  el.applyPdfBtn.textContent = "Aplicar cambios en Supabase";
 
   el.pdfDiffList.innerHTML = relevantes
     .map((c) => {
       const tagsActivar = c.activar.map((s) => `<span class="diff-tag diff-tag--on">+ ${escapeHTML(s.nombre)}</span>`).join("");
-      const tagsApagar = c.apagar.map((s) => `<span class="diff-tag diff-tag--off">− ${escapeHTML(s.nombre)}</span>`).join("");
+      const mostrarApagar = c.encontradoEnPDF ? apagarFaltantes : apagarAusentes;
+      const tagsApagar = mostrarApagar
+        ? c.apagar.map((s) => `<span class="diff-tag diff-tag--off">− ${escapeHTML(s.nombre)}</span>`).join("")
+        : c.apagar.length > 0
+        ? `<span class="muted">(${c.apagar.length} sabores protegidos sin cambios)</span>`
+        : "";
       const badgePrecio = c.precioCambio
         ? `<span class="diff-tag diff-tag--new">USD ${c.precioCambio.anterior.toFixed(2)} → ${c.precioCambio.nuevo.toFixed(2)}</span>`
         : "";
       const estadoPag = c.encontradoEnPDF
-        ? `<span class="muted">Pág. ${c.pagina}</span>`
-        : `<span class="diff-tag diff-tag--off">Modelo ausente en el PDF</span>`;
+        ? `<span class="muted">Pág. ${c.pagina} · ${c.saboresDetectadosEnModelo} sabores leídos</span>`
+        : `<span class="diff-tag diff-tag--new">Ausente en este PDF${apagarAusentes ? " (se apagará)" : " (protegido)"}</span>`;
 
       return `
         <div class="diff-card">
           <div class="diff-card__head">
             <strong>${escapeHTML(c.prod.nombre)}</strong>
-            <div style="display:flex; gap:6px; align-items:center;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               ${badgePrecio}
               ${estadoPag}
             </div>
@@ -954,9 +1416,14 @@ function renderPreviewPDF() {
 
 async function aplicarCambiosPDF() {
   const info = adminState.pdfAnalisis;
-  if (!info || !sb) return;
+  // PROTECCIÓN #3: doble validación obligatoria antes de escribir en Supabase
+  if (!info || !info.valido || info.modelosReconocidos === 0 || info.totalSaboresDetectados === 0 || !sb) {
+    toast("Operación bloqueada: el PDF no pasó la validación de lectura.");
+    return;
+  }
 
   const apagarFaltantes = el.optDisableMissing.checked;
+  const apagarAusentes = el.optDisableMissingModels.checked;
   const actualizarPrecios = el.optUpdatePrices.checked;
 
   el.applyPdfBtn.disabled = true;
@@ -969,7 +1436,11 @@ async function aplicarCambiosPDF() {
 
     for (const c of info.cambiosPorModelo) {
       c.activar.forEach((s) => idsActivar.push(s.id));
-      if (apagarFaltantes) c.apagar.forEach((s) => idsApagar.push(s.id));
+      if (c.encontradoEnPDF && apagarFaltantes) {
+        c.apagar.forEach((s) => idsApagar.push(s.id));
+      } else if (!c.encontradoEnPDF && apagarAusentes) {
+        c.apagar.forEach((s) => idsApagar.push(s.id));
+      }
       if (actualizarPrecios && c.precioCambio) {
         preciosActualizar.push({ id: c.prod.id, costo_usd: c.precioCambio.nuevo });
       }
@@ -994,7 +1465,7 @@ async function aplicarCambiosPDF() {
     el.pdfPreview.hidden = true;
     el.pdfFileInput.value = "";
     adminState.pdfAnalisis = null;
-    toast(`¡Listo! +${idsActivar.length} activados, -${idsApagar.length} apagados`);
+    toast(`¡Listo! +${idsActivar.length} activados, −${idsApagar.length} apagados en proveedor`);
   } catch (err) {
     toast("Error aplicando cambios: " + err.message);
   } finally {
@@ -1003,6 +1474,8 @@ async function aplicarCambiosPDF() {
   }
 }
 
+el.optDisableMissing.addEventListener("change", renderPreviewPDF);
+el.optDisableMissingModels.addEventListener("change", renderPreviewPDF);
 el.pdfFileInput.addEventListener("change", (e) => {
   if (e.target.files[0]) analizarPDFProveedor(e.target.files[0]);
 });
@@ -1021,35 +1494,77 @@ el.pdfDropzone.addEventListener("drop", (e) => {
 });
 el.cancelPdfBtn.addEventListener("click", () => {
   el.pdfPreview.hidden = true;
+  el.pdfErrorBox.hidden = true;
   el.pdfFileInput.value = "";
   adminState.pdfAnalisis = null;
 });
 el.applyPdfBtn.addEventListener("click", aplicarCambiosPDF);
 
 // =========================================================
-// TAB 4: CREAR NUEVO MODELO
+// TAB 5: CREAR NUEVO PRODUCTO (VAPES / CARGADORES / AIRPODS)
 // =========================================================
+function adaptarFormularioNuevoProducto() {
+  const cat = el.npCategoria.value;
+  if (cat === "vapes") {
+    el.npPuffsGroup.hidden = false;
+    el.npSaboresLabel.textContent = "Sabores iniciales (uno por línea) *";
+    el.npSabores.placeholder = "Watermelon Ice\nStrawberry Kiwi\nMiami Mint";
+    if (el.npSabores.value.includes("Cable: USB-C") || el.npSabores.value.trim() === "Estándar (USB-C)") {
+      el.npSabores.value = "";
+    }
+  } else if (cat === "cargadores") {
+    el.npPuffsGroup.hidden = true;
+    el.npPuffs.value = 0;
+    el.npSaboresLabel.textContent = "Combinaciones Cable + Base (pre-cargadas automáticamente) *";
+    const combos = [];
+    for (const c of CHARGER_CABLES) {
+      for (const pl of CHARGER_PLUGS) {
+        combos.push(buildChargerVariantName(c, pl));
+      }
+    }
+    el.npSabores.value = combos.join("\n");
+  } else {
+    el.npPuffsGroup.hidden = true;
+    el.npPuffs.value = 0;
+    el.npSaboresLabel.textContent = "Ediciones / Variantes (uno por línea) *";
+    el.npSabores.placeholder = "Estándar (USB-C)";
+    if (!el.npSabores.value.trim() || el.npSabores.value.includes("Cable: USB-C")) {
+      el.npSabores.value = "Estándar (USB-C)";
+    }
+  }
+}
+
+el.npCategoria.addEventListener("change", adaptarFormularioNuevoProducto);
+
 el.newProductForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!sb) return;
 
+  const categoria = el.npCategoria.value;
   const nombre = document.getElementById("npNombre").value.trim();
   const marca = document.getElementById("npMarca").value.trim();
-  const puffs = Number(document.getElementById("npPuffs").value);
-  const costoUSD = Number(document.getElementById("npCosto").value);
+  const puffs = categoria === "vapes" ? Number(el.npPuffs.value || 0) : 0;
+  const costoUSD = Number(document.getElementById("npCosto").value || 0);
+  const precioArsRaw = Number(document.getElementById("npPrecioArs").value || 0);
+  const precioArsFijo = precioArsRaw > 0 ? Math.round(precioArsRaw) : null;
+
+  if (costoUSD <= 0 && !precioArsFijo) {
+    toast("Ingresá un Costo USD o un Precio fijo en $ ARS");
+    return;
+  }
+
   const id = slugify(nombre);
   const imagen = document.getElementById("npImagen").value.trim() || `img/productos/${id}.png`;
   const tag = document.getElementById("npTag").value.trim() || null;
   const nota = document.getElementById("npNota").value.trim() || null;
   const esNuevo = document.getElementById("npEsNuevo").checked;
-  const saboresLineas = document
-    .getElementById("npSabores")
-    .value.split("\n")
+  const saboresLineas = el.npSabores.value
+    .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
 
   if (!id || saboresLineas.length === 0) {
-    toast("Completá el nombre y al menos un sabor");
+    toast("Completá el nombre y al menos una variante/sabor");
     return;
   }
 
@@ -1061,8 +1576,10 @@ el.newProductForm.addEventListener("submit", async (e) => {
       id,
       nombre,
       marca,
+      categoria,
       puffs,
       costo_usd: costoUSD,
+      precio_ars_fijo: precioArsFijo,
       imagen,
       tag,
       nota,
@@ -1083,13 +1600,14 @@ el.newProductForm.addEventListener("submit", async (e) => {
     if (errSab) throw errSab;
 
     el.newProductForm.reset();
+    adaptarFormularioNuevoProducto();
     await cargarProductosAdmin();
-    toast(`Modelo "${nombre}" guardado con ${filasSabores.length} sabores`);
+    toast(`Producto "${nombre}" guardado con ${filasSabores.length} variante(s)`);
   } catch (err) {
-    toast("Error guardando modelo: " + err.message);
+    toast("Error guardando producto: " + err.message);
   } finally {
     el.npSubmitBtn.disabled = false;
-    el.npSubmitBtn.textContent = "Guardar modelo en Supabase";
+    el.npSubmitBtn.textContent = "Guardar producto en Supabase";
   }
 });
 
@@ -1104,4 +1622,6 @@ document.querySelectorAll(".tab").forEach((tabBtn) => {
   });
 });
 
+actualizarLabelValorDescuento();
+adaptarFormularioNuevoProducto();
 verificarSesion();

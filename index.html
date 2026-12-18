@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Humo Club CBA — Catálogo Oficial</title>
-  <meta name="description" content="Catálogo oficial de vapes descartables en Córdoba. Pedí directo por WhatsApp." />
+  <meta name="description" content="Catálogo oficial de vapes descartables, cargadores para iPhone y AirPods en Córdoba. Pedí directo por WhatsApp." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
+  <!-- Header fijo con navegación -->
   <header class="header">
     <div class="container header__inner">
       <a href="#inicio" class="brand">
@@ -42,31 +43,33 @@
     </div>
   </header>
 
+  <!-- Cinta deslizante (Marquee) -->
   <div class="marquee" aria-hidden="true">
     <div class="marquee__track">
+      <span>VAPES · CARGADORES IPHONE · AIRPODS</span>
+      <span>•</span>
       <span>RETIRO EN ZONA NORTE O UBER FLASH</span>
       <span>•</span>
       <span>EFECTIVO Y TRANSFERENCIA SIN RECARGO</span>
       <span>•</span>
       <span>GARANTÍA DE 30 DÍAS</span>
-      <span>•</span>
-      <span>CÓRDOBA Y ÁREA METROPOLITANA</span>
       <span>•</span>
       <span>STOCK EN VIVO Y A PEDIDO</span>
       <span>•</span>
+      <span>VAPES · CARGADORES IPHONE · AIRPODS</span>
+      <span>•</span>
       <span>RETIRO EN ZONA NORTE O UBER FLASH</span>
       <span>•</span>
       <span>EFECTIVO Y TRANSFERENCIA SIN RECARGO</span>
       <span>•</span>
       <span>GARANTÍA DE 30 DÍAS</span>
-      <span>•</span>
-      <span>CÓRDOBA Y ÁREA METROPOLITANA</span>
       <span>•</span>
       <span>STOCK EN VIVO Y A PEDIDO</span>
       <span>•</span>
     </div>
   </div>
 
+  <!-- Hero interactivo -->
   <section class="hero" id="inicio">
     <div class="hero__grid-bg" aria-hidden="true"></div>
     <div class="hero__glow" aria-hidden="true"></div>
@@ -78,7 +81,7 @@
 
       <h1 class="hero__title">HUMO CLUB <span>CBA</span></h1>
       <p class="hero__subtitle">
-        Los mejores vapes descartables de Córdoba en un solo lugar. Elegí entrega inmediata o sabores disponibles a pedido y coordinamos directo por WhatsApp.
+        Vapes descartables, cargadores para iPhone y AirPods en Córdoba. Elegí entrega inmediata o a pedido y coordinamos directo por WhatsApp.
       </p>
 
       <div class="hero__actions">
@@ -87,36 +90,46 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
           </svg>
-          ¿No sabés cuál elegir?
+          ¿No sabés qué vape elegir?
         </button>
         <button type="button" class="btn-ghost" id="surpriseBtn" title="Elegir un vape al azar">
           🎲 Sorprendeme
         </button>
       </div>
 
+      <!-- Métricas dinámicas -->
       <div class="hero__stats">
         <div class="stat-box">
-          <strong id="statModels">21</strong>
-          <span>Modelos activos</span>
+          <strong id="statModels">—</strong>
+          <span>Productos activos</span>
         </div>
         <div class="stat-box">
           <strong id="statFlavors">—</strong>
-          <span>Sabores disponibles</span>
+          <span>Opciones disponibles</span>
         </div>
         <div class="stat-box">
           <strong>30 días</strong>
           <span>De garantía</span>
         </div>
         <div class="stat-box">
-          <strong>60K</strong>
-          <span>Máx. puffs</span>
+          <strong>3 líneas</strong>
+          <span>Vapes · Tech · Audio</span>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- Controles: Categorías + Buscador + Filtros -->
   <section class="controls" id="catalogo">
     <div class="container controls__inner">
+      <!-- Pestañas de Categoría -->
+      <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Categorías de productos">
+        <button type="button" class="cat-tab is-active" data-category="all">Todos</button>
+        <button type="button" class="cat-tab" data-category="vapes">💨 Vapes</button>
+        <button type="button" class="cat-tab" data-category="cargadores">🔌 Cargadores iPhone</button>
+        <button type="button" class="cat-tab" data-category="airpods">🎧 AirPods</button>
+      </div>
+
       <div class="search-row">
         <div class="search-box">
           <svg class="search-box__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -127,8 +140,8 @@
             type="text"
             id="searchInput"
             class="search-box__input"
-            aria-label="Buscar modelo, marca o sabor"
-            placeholder="Buscar modelo, marca o sabor (ej: Watermelon, Dinner, 50k, Mint)..."
+            aria-label="Buscar producto, marca o sabor"
+            placeholder="Buscar modelo, sabor, cargador o AirPods (ej: Watermelon, Ignite, USB-C, Pro)..."
             autocomplete="off"
           />
           <button type="button" class="search-box__clear" id="clearSearchBtn" aria-label="Limpiar búsqueda" hidden>&times;</button>
@@ -144,11 +157,13 @@
         </select>
       </div>
 
-      <div class="filter-block">
+      <!-- Filtros de Marca -->
+      <div class="filter-block" id="brandFilterBlock">
         <span class="filter-block__label">Marca</span>
         <div class="brand-filters" id="brandFilters"></div>
       </div>
 
+      <!-- Filtros de Disponibilidad + Perfil de Sabor -->
       <div class="filter-split">
         <div class="filter-block">
           <span class="filter-block__label">Disponibilidad</span>
@@ -159,8 +174,8 @@
           </div>
         </div>
 
-        <div class="filter-block">
-          <span class="filter-block__label">Perfil de sabor</span>
+        <div class="filter-block" id="profileFilterBlock">
+          <span class="filter-block__label">Perfil de sabor (Vapes)</span>
           <div class="flavor-profile-filters" id="profileFilters">
             <button type="button" class="profile-chip is-active" data-profile="all">Todos</button>
             <button type="button" class="profile-chip" data-profile="ice">❄️ Ice &amp; Menta</button>
@@ -179,6 +194,7 @@
     </div>
   </section>
 
+  <!-- Grilla de productos -->
   <main class="catalog">
     <div class="container">
       <div class="catalog__header">
@@ -189,17 +205,19 @@
     </div>
   </main>
 
+  <!-- Banner CTA del Recomendador -->
   <section class="promo-band reveal">
     <div class="container promo-band__inner">
       <div>
         <span class="eyebrow">ASISTENTE HUMO CLUB</span>
-        <h2>¿Muchos modelos y no sabés con cuál arrancar?</h2>
+        <h2>¿Muchos vapes y no sabés con cuál arrancar?</h2>
         <p>Respondé 3 preguntas rápidas y te armamos un top 3 según tus gustos y presupuesto.</p>
       </div>
       <button type="button" class="btn-primary" id="openQuizBand">Probar recomendador</button>
     </div>
   </section>
 
+  <!-- Sección de Preguntas Frecuentes (FAQ) -->
   <section class="section reveal" id="faq">
     <div class="container">
       <div class="section__head">
@@ -215,7 +233,17 @@
             <span class="faq-item__icon">+</span>
           </button>
           <div class="faq-item__a">
-            <p>Los sabores <strong>En stock</strong> los tenemos listos para entrega inmediata o retiro hoy en Zona Norte. Los marcados como <strong>A pedido</strong> están disponibles en la lista del día y te los traemos por encargo apenas nos confirmás por WhatsApp.</p>
+            <p>Los productos marcados <strong>En stock</strong> los tenemos listos para entrega inmediata o retiro hoy en Zona Norte. Los marcados <strong>A pedido</strong> están disponibles en la lista del día y te los traemos por encargo apenas confirmás por WhatsApp.</p>
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-item__q" aria-expanded="false">
+            <span>¿Qué incluye el cargador para iPhone y qué cable elijo?</span>
+            <span class="faq-item__icon">+</span>
+          </button>
+          <div class="faq-item__a">
+            <p>Cada cargador incluye <strong>base + cable</strong>. Si tenés <strong>iPhone 15 o superior</strong> elegí cable <strong>USB-C</strong>; si tenés <strong>iPhone 14 o anterior</strong> elegí cable <strong>Lightning</strong>. También podés elegir si la base viene con <strong>pata argentina (normal)</strong> o <strong>pata circular europea</strong>.</p>
           </div>
         </div>
 
@@ -292,12 +320,13 @@
     </div>
   </section>
 
+  <!-- Sección de Contacto -->
   <section class="section section--bordered reveal" id="contacto">
     <div class="container">
       <div class="section__head">
         <span class="eyebrow">HABLEMOS</span>
         <h2 class="section__title">Contacto directo</h2>
-        <p class="section__desc">¿Buscás un sabor en especial o querés coordinar un retiro o envío? Escribinos.</p>
+        <p class="section__desc">¿Buscás un sabor en especial, cargador o AirPods? Escribinos.</p>
       </div>
 
       <div class="contact-grid">
@@ -325,7 +354,7 @@
           <h3>Envianos una consulta rápida</h3>
           <p class="contact-form__hint">Completá el mensaje y se abre directo en nuestro WhatsApp.</p>
           <input type="text" id="contactName" class="field-input" aria-label="Tu nombre" placeholder="Tu nombre" required />
-          <input type="text" id="contactTopic" class="field-input" aria-label="Motivo de consulta" placeholder="Motivo (ej: consulta de stock, retiro, mayorista)" />
+          <input type="text" id="contactTopic" class="field-input" aria-label="Motivo de consulta" placeholder="Motivo (ej: consulta de stock, cargador, AirPods, mayorista)" />
           <textarea id="contactMessage" class="field-input field-textarea" rows="4" aria-label="Tu consulta" placeholder="Escribí tu consulta..." required></textarea>
           <button type="submit" class="btn-primary btn-full">Enviar consulta por WhatsApp</button>
         </form>
@@ -333,6 +362,7 @@
     </div>
   </section>
 
+  <!-- Footer -->
   <footer class="footer">
     <div class="container footer__inner">
       <p class="footer__brand">HUMO CLUB CBA</p>
@@ -343,17 +373,19 @@
         <a href="admin.html" class="footer__admin-link">Admin</a>
       </div>
       <p class="footer__legal">
-        Venta exclusiva para mayores de 18 años · Productos con nicotina · Córdoba, Argentina.
+        Venta exclusiva de vapes para mayores de 18 años · Córdoba, Argentina.
       </p>
     </div>
   </footer>
 
+  <!-- Botón flotante de WhatsApp -->
   <a href="#" class="wa-float" id="waFloatBtn" target="_blank" rel="noopener noreferrer" aria-label="Consultar por WhatsApp">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12.03 2C6.51 2 2.03 6.48 2.03 12c0 1.77.46 3.5 1.34 5.02L2 22l5.12-1.34A9.94 9.94 0 0 0 12.03 22c5.52 0 10-4.48 10-10S17.55 2 12.03 2zm5.82 14.12c-.25.7-1.44 1.34-2 1.42-.52.08-1.18.11-1.9-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.38-5.15-4.58-.15-.2-1.23-1.64-1.23-3.13s.78-2.22 1.06-2.52c.28-.3.61-.38.81-.38.2 0 .41.01.58.02.19.01.44-.07.69.53.25.6.86 2.1.94 2.25.08.15.13.33.02.53-.1.2-.15.33-.3.5-.15.18-.32.4-.46.53-.15.15-.31.32-.13.62.18.3.79 1.3 1.7 2.11 1.17 1.04 2.15 1.36 2.45 1.51.3.15.48.13.66-.08.18-.2.76-.88.96-1.18.2-.3.41-.25.69-.15.28.1 1.77.83 2.07.98.3.15.51.23.58.35.08.13.08.73-.17 1.43z"/>
     </svg>
   </a>
 
+  <!-- MODAL 1: Vista Rápida de Producto -->
   <div class="modal-overlay" id="productModalOverlay">
     <div class="modal modal--product" id="productModal" role="dialog" aria-modal="true" aria-hidden="true">
       <button type="button" class="icon-btn modal__close" id="closeProductModal" aria-label="Cerrar">&times;</button>
@@ -361,6 +393,7 @@
     </div>
   </div>
 
+  <!-- MODAL 2: Recomendador Interactivo -->
   <div class="modal-overlay" id="quizModalOverlay">
     <div class="modal modal--quiz" id="quizModal" role="dialog" aria-modal="true" aria-hidden="true">
       <div class="modal__header">
@@ -411,6 +444,7 @@
     </div>
   </div>
 
+  <!-- Overlay y Drawer del Carrito -->
   <div class="cart-overlay" id="cartOverlay"></div>
   <aside class="cart-drawer" id="cartDrawer" aria-hidden="true">
     <div class="cart-drawer__header">
@@ -421,6 +455,31 @@
     <div class="cart-drawer__body" id="cartItems"></div>
 
     <div class="cart-drawer__footer">
+      <!-- Código de descuento -->
+      <div class="coupon-box">
+        <div class="coupon-row" id="couponInputRow">
+          <input
+            type="text"
+            id="couponInput"
+            class="field-input coupon-input"
+            aria-label="Código de descuento"
+            placeholder="Código de descuento (ej: AMIGOS)"
+            autocomplete="off"
+          />
+          <button type="button" class="btn-coupon" id="applyCouponBtn">Aplicar</button>
+        </div>
+
+        <div class="coupon-applied" id="couponAppliedBox" hidden>
+          <div class="coupon-applied__info">
+            <strong id="couponAppliedCode">—</strong>
+            <span id="couponAppliedDesc">—</span>
+          </div>
+          <button type="button" class="coupon-applied__remove" id="removeCouponBtn" aria-label="Quitar código">&times;</button>
+        </div>
+
+        <p class="coupon-feedback" id="couponFeedback" hidden></p>
+      </div>
+
       <div class="checkout-fields">
         <input type="text" id="customerName" class="field-input" aria-label="Tu nombre" placeholder="Tu nombre (opcional)" />
         <div class="checkout-row">
@@ -436,9 +495,19 @@
         <input type="text" id="customerAddress" class="field-input" aria-label="Horario estimado" placeholder="¿En qué horario te gustaría pasar o mandar? (opcional)" />
       </div>
 
-      <div class="cart-summary">
-        <span>Total estimado</span>
-        <strong id="cartTotal">$0</strong>
+      <div class="cart-totals">
+        <div class="cart-subtotal-row" id="cartSubtotalRow" hidden>
+          <span>Subtotal</span>
+          <span id="cartSubtotal">$0</span>
+        </div>
+        <div class="cart-discount-row" id="cartDiscountRow" hidden>
+          <span id="cartDiscountLabel">Descuento</span>
+          <span id="cartDiscountValue">-$0</span>
+        </div>
+        <div class="cart-summary">
+          <span>Total estimado</span>
+          <strong id="cartTotal">$0</strong>
+        </div>
       </div>
 
       <button type="button" class="btn-whatsapp" id="sendWhatsAppBtn" disabled>
@@ -448,8 +517,10 @@
     </div>
   </aside>
 
+  <!-- Toast de confirmación -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- Supabase SDK + Scripts de la tienda -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
   <script src="js/supabase-client.js"></script>

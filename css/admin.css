@@ -185,3 +185,116 @@ body { background: var(--bg); color: var(--text); font-family: "Inter", -apple-s
   .form-grid { grid-template-columns: 1fr; }
   .flavor-row { grid-template-columns: 1fr; gap: 8px; }
 }
+
+
+/* Extras v2: Descuentos, alertas PDF y edición rápida de producto */
+.input-upper { text-transform: uppercase; letter-spacing: 0.06em; }
+
+.panel-head-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.checkbox-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.discounts-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.discounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discount-card {
+  background: #090909;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discount-card--inactive {
+  opacity: 0.65;
+}
+
+.discount-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.discount-code {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.discount-card__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.alert-danger {
+  background: rgba(229, 72, 77, 0.12);
+  border: 1px solid rgba(229, 72, 77, 0.45);
+  color: #ff9fa2;
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.product-edit-bar {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: end;
+  background: #090909;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.product-edit-bar .field-label {
+  font-size: 0.72rem;
+}
+
+.product-edit-bar .input {
+  padding: 7px 10px;
+  font-size: 0.82rem;
+}
+
+.cat-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+
+@media (max-width: 860px) {
+  .discounts-layout { grid-template-columns: 1fr; }
+  .product-edit-bar { grid-template-columns: 1fr; }
+}

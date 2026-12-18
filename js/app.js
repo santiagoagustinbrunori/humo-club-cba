@@ -2,12 +2,14 @@ const state = {
   productos: [],
   origenDatos: "local",
   dolarCripto: STORE_CONFIG.dolarFallback,
+  categoriaActiva: "all",
   marcaActiva: "all",
   disponibilidadActiva: "all",
   perfilActivo: "all",
   busqueda: "",
   orden: "default",
   carrito: cargarCarritoGuardado(),
+  cuponAplicado: cargarCuponGuardado(),
   enviandoPedido: false,
   quiz: {
     sabor: "frutal",
@@ -23,10 +25,13 @@ const els = {
   rateStatus: document.getElementById("rateStatus"),
   statModels: document.getElementById("statModels"),
   statFlavors: document.getElementById("statFlavors"),
+  categoryTabs: document.getElementById("categoryTabs"),
   searchInput: document.getElementById("searchInput"),
   clearSearchBtn: document.getElementById("clearSearchBtn"),
+  brandFilterBlock: document.getElementById("brandFilterBlock"),
   brandFilters: document.getElementById("brandFilters"),
   availabilityFilters: document.getElementById("availabilityFilters"),
+  profileFilterBlock: document.getElementById("profileFilterBlock"),
   profileFilters: document.getElementById("profileFilters"),
   sortSelect: document.getElementById("sortSelect"),
   cartBadge: document.getElementById("cartBadge"),
@@ -35,7 +40,20 @@ const els = {
   cartOverlay: document.getElementById("cartOverlay"),
   cartDrawer: document.getElementById("cartDrawer"),
   cartItems: document.getElementById("cartItems"),
+  cartSubtotalRow: document.getElementById("cartSubtotalRow"),
+  cartSubtotal: document.getElementById("cartSubtotal"),
+  cartDiscountRow: document.getElementById("cartDiscountRow"),
+  cartDiscountLabel: document.getElementById("cartDiscountLabel"),
+  cartDiscountValue: document.getElementById("cartDiscountValue"),
   cartTotal: document.getElementById("cartTotal"),
+  couponInputRow: document.getElementById("couponInputRow"),
+  couponInput: document.getElementById("couponInput"),
+  applyCouponBtn: document.getElementById("applyCouponBtn"),
+  couponAppliedBox: document.getElementById("couponAppliedBox"),
+  couponAppliedCode: document.getElementById("couponAppliedCode"),
+  couponAppliedDesc: document.getElementById("couponAppliedDesc"),
+  removeCouponBtn: document.getElementById("removeCouponBtn"),
+  couponFeedback: document.getElementById("couponFeedback"),
   sendWhatsAppBtn: document.getElementById("sendWhatsAppBtn"),
   clearCartBtn: document.getElementById("clearCartBtn"),
   customerName: document.getElementById("customerName"),
@@ -70,28 +88,55 @@ const els = {
   waFloatBtn: document.getElementById("waFloatBtn")
 };
 
+function escapeHTML(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function formatARS(valor) {
-  return "$" + Math.round(valor).toLocaleString("es-AR");
+  return "$" + Math.round(valor || 0).toLocaleString("es-AR");
 }
 
-function formatPuffs(puffs) {
-  return puffs >= 1000 ? `${puffs / 1000}K PUFFS` : `${puffs} PUFFS`;
+function formatBadgeIzquierdo(prod) {
+  if (prod.categoria === "cargadores") return "BASE + CABLE";
+  if (prod.categoria === "airpods") return "AUDIO";
+  if (prod.puffs >= 1000) return `${prod.puffs / 1000}K PUFFS`;
+  if (prod.puffs > 0) return `${prod.puffs} PUFFS`;
+  return prod.marca.toUpperCase();
 }
 
-function calcularPrecioPublico(costoUSD) {
-  const bruto = costoUSD * state.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
+function labelCategoria(cat) {
+  if (cat === "cargadores") return "Cargadores iPhone";
+  if (cat === "airpods") return "AirPods";
+  return "Vapes";
+}
+
+function calcularPrecioPublico(prod) {
+  if (typeof prod === "number") {
+    const bruto = prod * state.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
+    const paso = STORE_CONFIG.redondeo || 1;
+    return Math.ceil(bruto / paso) * paso;
+  }
+  if (prod.precioArsFijo && Number(prod.precioArsFijo) > 0) {
+    return Math.round(Number(prod.precioArsFijo));
+  }
+  const bruto = Number(prod.costoUSD || 0) * state.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
   const paso = STORE_CONFIG.redondeo || 1;
   return Math.ceil(bruto / paso) * paso;
 }
 
 function saborEsPedible(sabor) {
+  if (!sabor) return false;
   if (sabor.estado === "stock") return true;
   if (sabor.estado === "pedido") return STORE_CONFIG.permitirAgregarAPedido !== false;
   return false;
 }
 
 function saborEstaDisponible(sabor) {
-  return sabor.estado === "stock" || sabor.estado === "pedido";
+  return Boolean(sabor) && (sabor.estado === "stock" || sabor.estado === "pedido");
 }
 
 function coincidePerfilSabor(nombreSabor, perfil) {
@@ -140,6 +185,7 @@ function actualizarStatusHero(dolarEnVivo) {
     : `${sufijoStock} · Córdoba`;
 }
 
+// Persistencia local del carrito y del cupón
 function cargarCarritoGuardado() {
   try {
     return JSON.parse(localStorage.getItem("humoclub_cart")) || [];
@@ -156,6 +202,26 @@ function guardarCarrito() {
   }
 }
 
+function cargarCuponGuardado() {
+  try {
+    return JSON.parse(localStorage.getItem("humoclub_coupon")) || null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarCupon() {
+  try {
+    if (state.cuponAplicado) {
+      localStorage.setItem("humoclub_coupon", JSON.stringify(state.cuponAplicado));
+    } else {
+      localStorage.removeItem("humoclub_coupon");
+    }
+  } catch {
+    // ignorar
+  }
+}
+
 let toastTimer;
 function mostrarToast(mensaje) {
   els.toast.textContent = mensaje;
@@ -165,12 +231,22 @@ function mostrarToast(mensaje) {
 }
 
 function renderBrandFilters() {
-  const marcas = ["all", ...new Set(state.productos.map((p) => p.marca))];
+  const productosEnCat =
+    state.categoriaActiva === "all"
+      ? state.productos
+      : state.productos.filter((p) => p.categoria === state.categoriaActiva);
+
+  const marcas = ["all", ...new Set(productosEnCat.map((p) => p.marca))];
+  if (!marcas.includes(state.marcaActiva)) {
+    state.marcaActiva = "all";
+  }
+
+  els.brandFilterBlock.hidden = marcas.length <= 2 && state.categoriaActiva !== "all";
   els.brandFilters.innerHTML = marcas
     .map((m) => {
       const label = m === "all" ? "Todas" : m;
       const active = state.marcaActiva === m ? "is-active" : "";
-      return `<button type="button" class="filter-chip ${active}" data-brand="${m}">${label}</button>`;
+      return `<button type="button" class="filter-chip ${active}" data-brand="${escapeHTML(m)}">${escapeHTML(label)}</button>`;
     })
     .join("");
 }
@@ -208,9 +284,162 @@ function textoOpcionSabor(s) {
   return `× ${s.nombre} (Sin stock)`;
 }
 
+function encontrarVarianteCargador(prod, cable, plug) {
+  const exact = buildChargerVariantName(cable, plug);
+  let match = prod.sabores.find((s) => s.nombre === exact);
+  if (match) return match;
+
+  // Respaldo tolerante si el admin editó levemente el texto de la variante
+  const isUsbC = cable.toLowerCase().includes("usb-c");
+  const isEuro = plug.toLowerCase().includes("europea");
+  match = prod.sabores.find((s) => {
+    const n = s.nombre.toLowerCase();
+    const okCable = isUsbC ? n.includes("usb-c") || n.includes("tipo c") : n.includes("lightning");
+    const okPlug = isEuro ? n.includes("europea") || n.includes("circular") : n.includes("argentina") || n.includes("normal");
+    return okCable && okPlug;
+  });
+  return match || prod.sabores[0] || null;
+}
+
+function textoEstadoVariante(sabor) {
+  if (!sabor || sabor.estado === "agotado") return { clase: "stock-pill--agotado", texto: "Sin stock hoy" };
+  if (sabor.estado === "stock") {
+    return {
+      clase: "stock-pill--stock",
+      texto: sabor.stockPropio === 1 ? "● Último en stock" : `● En stock (${sabor.stockPropio})`
+    };
+  }
+  return { clase: "stock-pill--pedido", texto: "○ A pedido hoy" };
+}
+
+function renderSelectorProducto(prod) {
+  const pedibles = prod.sabores.filter(saborEsPedible);
+  const sinDisponibilidad = pedibles.length === 0;
+
+  // Caso especial: CARGADORES IPHONE (selector de cable + selector de enchufe)
+  if (prod.categoria === "cargadores") {
+    const defaultCable = CHARGER_CABLES[0];
+    const defaultPlug = CHARGER_PLUGS[0];
+    // Elegir la primera combinación pedible por defecto
+    let initCable = defaultCable;
+    let initPlug = defaultPlug;
+    let initVar = encontrarVarianteCargador(prod, initCable, initPlug);
+    if (!saborEsPedible(initVar)) {
+      outer: for (const c of CHARGER_CABLES) {
+        for (const p of CHARGER_PLUGS) {
+          const cand = encontrarVarianteCargador(prod, c, p);
+          if (saborEsPedible(cand)) {
+            initCable = c;
+            initPlug = p;
+            initVar = cand;
+            break outer;
+          }
+        }
+      }
+    }
+
+    const estadoCombo = textoEstadoVariante(initVar);
+    const puedeAgregar = saborEsPedible(initVar);
+
+    return `
+      <div class="charger-options" data-charger-group="${prod.id}">
+        <div class="charger-option-group">
+          <label for="cable-${prod.id}">Tipo de cable</label>
+          <select id="cable-${prod.id}" class="flavor-select" data-charger-cable="${prod.id}">
+            ${CHARGER_CABLES.map((c) => `<option value="${escapeHTML(c)}" ${c === initCable ? "selected" : ""}>${escapeHTML(c)}</option>`).join("")}
+          </select>
+        </div>
+
+        <div class="charger-option-group">
+          <label for="plug-${prod.id}">Enchufe de la base</label>
+          <select id="plug-${prod.id}" class="flavor-select" data-charger-plug="${prod.id}">
+            ${CHARGER_PLUGS.map((pl) => `<option value="${escapeHTML(pl)}" ${pl === initPlug ? "selected" : ""}>${escapeHTML(pl)}</option>`).join("")}
+          </select>
+        </div>
+
+        <div class="charger-status-line">
+          <span>Combinación elegida:</span>
+          <span class="stock-pill ${estadoCombo.clase}" id="charger-status-${prod.id}">${estadoCombo.texto}</span>
+        </div>
+      </div>
+
+      <div class="card-actions">
+        <button type="button" class="btn-add" id="add-btn-${prod.id}" data-add-id="${prod.id}" ${puedeAgregar ? "" : "disabled"}>
+          ${puedeAgregar ? "Agregar" : "Sin stock hoy"}
+        </button>
+        <button type="button" class="btn-eye" data-quickview-id="${prod.id}" aria-label="Vista rápida de ${escapeHTML(prod.nombre)}" title="Ver detalle y opciones">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+    `;
+  }
+
+  // Caso estándar: VAPES y AIRPODS
+  const saboresOrdenados = [...prod.sabores].sort((a, b) => {
+    if (state.disponibilidadActiva === "stock") {
+      const d = Number(b.estado === "stock") - Number(a.estado === "stock");
+      if (d !== 0) return d;
+    }
+    if (prod.categoria === "vapes" && state.perfilActivo !== "all") {
+      const pDiff =
+        Number(coincidePerfilSabor(b.nombre, state.perfilActivo)) -
+        Number(coincidePerfilSabor(a.nombre, state.perfilActivo));
+      if (pDiff !== 0) return pDiff;
+    }
+    const peso = { stock: 0, pedido: 1, agotado: 2 };
+    return peso[a.estado] - peso[b.estado];
+  });
+
+  const optionsHTML = saboresOrdenados
+    .map((s) => {
+      const disabled = !saborEsPedible(s) ? "disabled" : "";
+      return `<option value="${escapeHTML(s.nombre)}" ${disabled}>${escapeHTML(textoOpcionSabor(s))}</option>`;
+    })
+    .join("");
+
+  const labelOpcion = prod.categoria === "airpods" ? "Versión" : "Sabor";
+
+  return `
+    <div class="flavor-group">
+      <label class="flavor-group__label" for="flavor-${prod.id}">
+        <span>${labelOpcion}</span>
+        <span>${pedibles.length} ${pedibles.length === 1 ? "disponible" : "disponibles"}</span>
+      </label>
+      <select id="flavor-${prod.id}" class="flavor-select" ${sinDisponibilidad ? "disabled" : ""}>
+        ${optionsHTML}
+      </select>
+    </div>
+
+    <div class="card-actions">
+      <button type="button" class="btn-add" data-add-id="${prod.id}" ${sinDisponibilidad ? "disabled" : ""}>
+        ${sinDisponibilidad ? "Sin stock hoy" : "Agregar"}
+      </button>
+      <button type="button" class="btn-eye" data-quickview-id="${prod.id}" aria-label="Vista rápida de ${escapeHTML(prod.nombre)}" title="Ver detalle">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+    </div>
+  `;
+}
+
 function renderProductos() {
   const termino = state.busqueda.trim().toLowerCase();
+  const mostrarPerfiles = state.categoriaActiva === "all" || state.categoriaActiva === "vapes";
+  els.profileFilterBlock.hidden = !mostrarPerfiles;
+  if (!mostrarPerfiles && state.perfilActivo !== "all") {
+    state.perfilActivo = "all";
+    els.profileFilters.querySelectorAll(".profile-chip").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.profile === "all");
+    });
+  }
+
   const hayFiltros =
+    state.categoriaActiva !== "all" ||
     state.marcaActiva !== "all" ||
     state.disponibilidadActiva !== "all" ||
     state.perfilActivo !== "all" ||
@@ -218,8 +447,8 @@ function renderProductos() {
   els.resetFiltersBtn.hidden = !hayFiltros;
 
   let lista = state.productos.filter((prod) => {
-    const coincideMarca = state.marcaActiva === "all" || prod.marca === state.marcaActiva;
-    if (!coincideMarca) return false;
+    if (state.categoriaActiva !== "all" && prod.categoria !== state.categoriaActiva) return false;
+    if (state.marcaActiva !== "all" && prod.marca !== state.marcaActiva) return false;
 
     if (state.disponibilidadActiva === "stock") {
       if (!prod.sabores.some((s) => s.estado === "stock")) return false;
@@ -227,16 +456,20 @@ function renderProductos() {
       if (!prod.sabores.some((s) => s.estado === "pedido")) return false;
     }
 
-    const coincidePerfil =
-      state.perfilActivo === "all" ||
-      prod.sabores.some((s) => saborEstaDisponible(s) && coincidePerfilSabor(s.nombre, state.perfilActivo));
-    if (!coincidePerfil) return false;
+    if (state.perfilActivo !== "all") {
+      if (prod.categoria !== "vapes") return false;
+      const coincidePerfil = prod.sabores.some(
+        (s) => saborEstaDisponible(s) && coincidePerfilSabor(s.nombre, state.perfilActivo)
+      );
+      if (!coincidePerfil) return false;
+    }
 
     if (!termino) return true;
     const coincideNombre = prod.nombre.toLowerCase().includes(termino);
     const coincideMarcaTxt = prod.marca.toLowerCase().includes(termino);
+    const coincideCat = labelCategoria(prod.categoria).toLowerCase().includes(termino);
     const coincideSabor = prod.sabores.some((s) => s.nombre.toLowerCase().includes(termino));
-    return coincideNombre || coincideMarcaTxt || coincideSabor;
+    return coincideNombre || coincideMarcaTxt || coincideCat || coincideSabor;
   });
 
   if (state.orden === "stock-first") {
@@ -248,19 +481,19 @@ function renderProductos() {
   } else if (state.orden === "new-first") {
     lista.sort((a, b) => Number(Boolean(b.esNuevo)) - Number(Boolean(a.esNuevo)));
   } else if (state.orden === "price-asc") {
-    lista.sort((a, b) => a.costoUSD - b.costoUSD);
+    lista.sort((a, b) => calcularPrecioPublico(a) - calcularPrecioPublico(b));
   } else if (state.orden === "price-desc") {
-    lista.sort((a, b) => b.costoUSD - a.costoUSD);
+    lista.sort((a, b) => calcularPrecioPublico(b) - calcularPrecioPublico(a));
   } else if (state.orden === "puffs-desc") {
     lista.sort((a, b) => b.puffs - a.puffs);
   }
 
-  els.resultsCount.textContent = `${lista.length} ${lista.length === 1 ? "modelo disponible" : "modelos disponibles"}`;
+  els.resultsCount.textContent = `${lista.length} ${lista.length === 1 ? "producto disponible" : "productos disponibles"}`;
 
   if (lista.length === 0) {
     els.productGrid.innerHTML = `
       <div class="empty-state">
-        <p>No encontramos ningún vape con esos filtros. Probá limpiar la búsqueda o cambiar de disponibilidad.</p>
+        <p>No encontramos ningún producto con esos filtros. Probá limpiar la búsqueda o cambiar de categoría.</p>
       </div>
     `;
     return;
@@ -268,95 +501,57 @@ function renderProductos() {
 
   els.productGrid.innerHTML = lista
     .map((prod) => {
-      const precio = calcularPrecioPublico(prod.costoUSD);
-      const pedibles = prod.sabores.filter(saborEsPedible);
-      const sinDisponibilidad = pedibles.length === 0;
+      const precio = calcularPrecioPublico(prod);
       const estadoModelo = resumenEstadoModelo(prod);
-
-      const saboresOrdenados = [...prod.sabores].sort((a, b) => {
-        if (state.disponibilidadActiva === "stock") {
-          const d = Number(b.estado === "stock") - Number(a.estado === "stock");
-          if (d !== 0) return d;
-        }
-        if (state.perfilActivo !== "all") {
-          const pDiff =
-            Number(coincidePerfilSabor(b.nombre, state.perfilActivo)) -
-            Number(coincidePerfilSabor(a.nombre, state.perfilActivo));
-          if (pDiff !== 0) return pDiff;
-        }
-        const peso = { stock: 0, pedido: 1, agotado: 2 };
-        return peso[a.estado] - peso[b.estado];
-      });
-
-      const optionsHTML = saboresOrdenados
-        .map((s) => {
-          const disabled = !saborEsPedible(s) ? "disabled" : "";
-          return `<option value="${s.nombre}" ${disabled}>${textoOpcionSabor(s)}</option>`;
-        })
-        .join("");
-
       const badgeDer = prod.tag
-        ? `<span class="badge badge--promo">${prod.tag}</span>`
+        ? `<span class="badge badge--promo">${escapeHTML(prod.tag)}</span>`
         : prod.esNuevo
         ? `<span class="badge badge--new">NUEVO</span>`
         : "";
 
+      const quickHint =
+        prod.categoria === "cargadores"
+          ? "Elegir cable y base"
+          : prod.categoria === "airpods"
+          ? "Ver detalle"
+          : "Ver sabores";
+
       return `
-        <article class="product-card" data-id="${prod.id}">
-          <div class="product-card__media" data-quickview-id="${prod.id}">
+        <article class="product-card" data-id="${escapeHTML(prod.id)}">
+          <div class="product-card__media" data-quickview-id="${escapeHTML(prod.id)}">
             <div class="product-card__badges">
-              <span class="badge">${formatPuffs(prod.puffs)}</span>
+              <span class="badge">${escapeHTML(formatBadgeIzquierdo(prod))}</span>
               ${badgeDer}
             </div>
             <img
-              src="${prod.imagen}"
-              alt="${prod.nombre}"
+              src="${escapeHTML(prod.imagen)}"
+              alt="${escapeHTML(prod.nombre)}"
               class="product-card__img"
               loading="lazy"
               onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
             />
             <div class="product-card__placeholder" style="display:none;">
-              <span>${prod.marca.toUpperCase()}</span>
-              <strong>${prod.nombre}</strong>
-              <span>${formatPuffs(prod.puffs)}</span>
+              <span>${escapeHTML(prod.marca.toUpperCase())}</span>
+              <strong>${escapeHTML(prod.nombre)}</strong>
+              <span>${escapeHTML(formatBadgeIzquierdo(prod))}</span>
             </div>
-            <span class="product-card__quickhint">Ver sabores</span>
+            <span class="product-card__quickhint">${quickHint}</span>
           </div>
 
           <div class="product-card__body">
             <div>
-              <p class="product-card__brand">${prod.marca}</p>
-              <h3 class="product-card__title">${prod.nombre}</h3>
+              <p class="product-card__brand">${escapeHTML(prod.marca)} · ${escapeHTML(labelCategoria(prod.categoria))}</p>
+              <h3 class="product-card__title">${escapeHTML(prod.nombre)}</h3>
             </div>
 
-            ${prod.nota ? `<p class="product-card__note">${prod.nota}</p>` : ""}
+            ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
 
             <div class="product-card__price-row">
               <p class="product-card__price">${formatARS(precio)}</p>
               <span class="stock-pill ${estadoModelo.clase}">${estadoModelo.texto}</span>
             </div>
 
-            <div class="flavor-group">
-              <label class="flavor-group__label" for="flavor-${prod.id}">
-                <span>Sabor</span>
-                <span>${pedibles.length} ${pedibles.length === 1 ? "disponible" : "disponibles"}</span>
-              </label>
-              <select id="flavor-${prod.id}" class="flavor-select" ${sinDisponibilidad ? "disabled" : ""}>
-                ${optionsHTML}
-              </select>
-            </div>
-
-            <div class="card-actions">
-              <button type="button" class="btn-add" data-add-id="${prod.id}" ${sinDisponibilidad ? "disabled" : ""}>
-                ${sinDisponibilidad ? "Sin stock hoy" : "Agregar"}
-              </button>
-              <button type="button" class="btn-eye" data-quickview-id="${prod.id}" aria-label="Vista rápida de ${prod.nombre}" title="Ver detalle y sabores">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-              </button>
-            </div>
+            ${renderSelectorProducto(prod)}
           </div>
         </article>
       `;
@@ -364,11 +559,105 @@ function renderProductos() {
     .join("");
 }
 
+// Vista rápida (Modal de Producto)
 function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = false) {
   const prod = state.productos.find((p) => p.id === productId);
   if (!prod) return;
 
-  const precio = calcularPrecioPublico(prod.costoUSD);
+  const precio = calcularPrecioPublico(prod);
+
+  // Vista rápida especializada para Cargadores iPhone
+  if (prod.categoria === "cargadores") {
+    let cableElegido = CHARGER_CABLES[0];
+    let plugElegido = CHARGER_PLUGS[0];
+    const domCable = document.getElementById(`cable-${prod.id}`);
+    const domPlug = document.getElementById(`plug-${prod.id}`);
+    if (domCable) cableElegido = domCable.value;
+    if (domPlug) plugElegido = domPlug.value;
+
+    const renderChargerModal = () => {
+      const variante = encontrarVarianteCargador(prod, cableElegido, plugElegido);
+      const st = textoEstadoVariante(variante);
+      const ok = saborEsPedible(variante);
+
+      els.productModalBody.innerHTML = `
+        <div class="qv-grid">
+          <div class="qv-media">
+            <img src="${escapeHTML(prod.imagen)}" alt="${escapeHTML(prod.nombre)}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+            <div class="product-card__placeholder" style="display:none;">
+              <span>${escapeHTML(prod.marca.toUpperCase())}</span>
+              <strong>${escapeHTML(prod.nombre)}</strong>
+              <span>BASE + CABLE</span>
+            </div>
+          </div>
+
+          <div class="qv-info">
+            <div>
+              <p class="product-card__brand">${escapeHTML(prod.marca)} · CARGADORES IPHONE</p>
+              <h2 class="qv-title">${escapeHTML(prod.nombre)}</h2>
+            </div>
+            <p class="qv-price">${formatARS(precio)}</p>
+            ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
+
+            <div>
+              <p class="filter-block__label" style="margin-bottom:8px;">1. Tipo de cable</p>
+              <div class="qv-flavors" id="qvCableChips">
+                ${CHARGER_CABLES.map((c) => `
+                  <button type="button" class="qv-chip ${c === cableElegido ? "is-selected" : ""}" data-qv-cable="${escapeHTML(c)}">${escapeHTML(c)}</button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div>
+              <p class="filter-block__label" style="margin-bottom:8px;">2. Enchufe de la base</p>
+              <div class="qv-flavors" id="qvPlugChips">
+                ${CHARGER_PLUGS.map((pl) => `
+                  <button type="button" class="qv-chip ${pl === plugElegido ? "is-selected" : ""}" data-qv-plug="${escapeHTML(pl)}">${escapeHTML(pl)}</button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="charger-status-line">
+              <span>Disponibilidad de esta combinación:</span>
+              <span class="stock-pill ${st.clase}">${st.texto}</span>
+            </div>
+
+            <button type="button" class="btn-primary btn-full" id="qvAddBtn" ${ok ? "" : "disabled"}>
+              ${ok ? "Agregar al pedido" : "Sin stock hoy"}
+            </button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("qvCableChips").addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-qv-cable]");
+        if (!chip) return;
+        cableElegido = chip.dataset.qvCable;
+        renderChargerModal();
+      });
+
+      document.getElementById("qvPlugChips").addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-qv-plug]");
+        if (!chip) return;
+        plugElegido = chip.dataset.qvPlug;
+        renderChargerModal();
+      });
+
+      document.getElementById("qvAddBtn").addEventListener("click", () => {
+        if (!variante || !saborEsPedible(variante)) return;
+        agregarAlCarrito(prod.id, variante.nombre);
+        cerrarVistaRapida();
+      });
+    };
+
+    renderChargerModal();
+    els.productModalOverlay.classList.add("is-open");
+    els.productModal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    return;
+  }
+
+  // Vista rápida estándar para Vapes y AirPods
   const pedibles = prod.sabores.filter(saborEsPedible);
   let saborElegido = saborPreseleccionado || (pedibles[0] ? pedibles[0].nombre : "");
 
@@ -383,36 +672,38 @@ function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = f
           ? " · A pedido"
           : "";
       return `
-        <button type="button" class="qv-chip ${active}" data-qv-flavor="${s.nombre}" ${disabled}>
+        <button type="button" class="qv-chip ${active}" data-qv-flavor="${escapeHTML(s.nombre)}" ${disabled}>
           <span class="qv-chip__dot qv-chip__dot--${s.estado}"></span>
-          <span>${s.nombre}${extra}</span>
+          <span>${escapeHTML(s.nombre)}${extra}</span>
         </button>
       `;
     })
     .join("");
 
+  const tituloLista = prod.categoria === "airpods" ? "Elegí versión" : "Elegí tu sabor";
+
   els.productModalBody.innerHTML = `
     <div class="qv-grid">
       <div class="qv-media">
-        <img src="${prod.imagen}" alt="${prod.nombre}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+        <img src="${escapeHTML(prod.imagen)}" alt="${escapeHTML(prod.nombre)}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
         <div class="product-card__placeholder" style="display:none;">
-          <span>${prod.marca.toUpperCase()}</span>
-          <strong>${prod.nombre}</strong>
-          <span>${formatPuffs(prod.puffs)}</span>
+          <span>${escapeHTML(prod.marca.toUpperCase())}</span>
+          <strong>${escapeHTML(prod.nombre)}</strong>
+          <span>${escapeHTML(formatBadgeIzquierdo(prod))}</span>
         </div>
       </div>
 
       <div class="qv-info">
         ${esSorpresa ? `<span class="qv-surprise-tag">🎲 ELECCIÓN ALEATORIA PARA VOS</span>` : ""}
         <div>
-          <p class="product-card__brand">${prod.marca} · ${formatPuffs(prod.puffs)}</p>
-          <h2 class="qv-title">${prod.nombre}</h2>
+          <p class="product-card__brand">${escapeHTML(prod.marca)} · ${escapeHTML(formatBadgeIzquierdo(prod))}</p>
+          <h2 class="qv-title">${escapeHTML(prod.nombre)}</h2>
         </div>
         <p class="qv-price">${formatARS(precio)}</p>
-        ${prod.nota ? `<p class="product-card__note">${prod.nota}</p>` : ""}
+        ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
 
         <div>
-          <p class="filter-block__label" style="margin-bottom:8px;">Elegí tu sabor (${pedibles.length} disponibles)</p>
+          <p class="filter-block__label" style="margin-bottom:8px;">${tituloLista} (${pedibles.length} disponibles)</p>
           <div class="qv-flavors" id="qvFlavors">${chipsHTML}</div>
         </div>
 
@@ -450,9 +741,11 @@ function cerrarVistaRapida() {
 }
 
 function elegirSorpresa() {
-  const disponibles = state.productos.filter((p) => p.sabores.some(saborEsPedible));
+  const disponibles = state.productos.filter(
+    (p) => p.categoria === "vapes" && p.sabores.some(saborEsPedible)
+  );
   if (disponibles.length === 0) {
-    mostrarToast("No hay sabores disponibles en este momento");
+    mostrarToast("No hay vapes disponibles en este momento");
     return;
   }
   const prod = disponibles[Math.floor(Math.random() * disponibles.length)];
@@ -475,7 +768,7 @@ function calcularRecomendaciones() {
   const { sabor, duracion, presupuesto } = state.quiz;
 
   const puntuados = state.productos
-    .filter((p) => p.sabores.some(saborEsPedible))
+    .filter((p) => p.categoria === "vapes" && p.sabores.some(saborEsPedible))
     .map((p) => {
       let puntos = 0;
       const saboresDisp = p.sabores.filter(saborEsPedible);
@@ -500,18 +793,18 @@ function calcularRecomendaciones() {
 
   els.quizCards.innerHTML = puntuados
     .map(({ prod, saborSugerido, estadoSabor }, i) => {
-      const precio = calcularPrecioPublico(prod.costoUSD);
+      const precio = calcularPrecioPublico(prod);
       const etiqueta = estadoSabor === "stock" ? "En stock" : "A pedido";
       return `
         <div class="quiz-card">
           <div class="quiz-card__info">
-            <span class="contact-card__tag">#${i + 1} RECOMENDADO · ${formatPuffs(prod.puffs)} · ${etiqueta}</span>
-            <strong>${prod.nombre}</strong>
-            <span class="quiz-card__meta">Sabor sugerido: ${saborSugerido}</span>
+            <span class="contact-card__tag">#${i + 1} RECOMENDADO · ${escapeHTML(formatBadgeIzquierdo(prod))} · ${etiqueta}</span>
+            <strong>${escapeHTML(prod.nombre)}</strong>
+            <span class="quiz-card__meta">Sabor sugerido: ${escapeHTML(saborSugerido)}</span>
           </div>
           <div class="quiz-card__right">
             <span class="quiz-card__price">${formatARS(precio)}</span>
-            <button type="button" class="quiz-card__btn" data-quiz-add="${prod.id}" data-quiz-flavor="${saborSugerido}">
+            <button type="button" class="quiz-card__btn" data-quiz-add="${escapeHTML(prod.id)}" data-quiz-flavor="${escapeHTML(saborSugerido)}">
               + Agregar
             </button>
           </div>
@@ -524,6 +817,141 @@ function calcularRecomendaciones() {
   els.quizResultsView.hidden = false;
 }
 
+// =========================================================
+// CÓDIGOS DE DESCUENTO (VALIDACIÓN CONTRA SUPABASE)
+// =========================================================
+function mostrarFeedbackCupon(msg, tipo = "error") {
+  if (!msg) {
+    els.couponFeedback.hidden = true;
+    els.couponFeedback.textContent = "";
+    els.couponFeedback.className = "coupon-feedback";
+    return;
+  }
+  els.couponFeedback.hidden = false;
+  els.couponFeedback.textContent = msg;
+  els.couponFeedback.className =
+    "coupon-feedback" + (tipo === "ok" ? " is-ok" : tipo === "warn" ? " is-warn" : "");
+}
+
+function describirCupon(cupon) {
+  const alcance = cupon.solo_vapes ? "en vapes" : "en toda la tienda";
+  if (cupon.tipo === "porcentaje") {
+    return `${Number(cupon.valor)}% OFF ${alcance}${cupon.descripcion ? ` · ${cupon.descripcion}` : ""}`;
+  }
+  if (cupon.tipo === "monto_unidad") {
+    return `${formatARS(cupon.valor)} menos por unidad ${alcance}${cupon.descripcion ? ` · ${cupon.descripcion}` : ""}`;
+  }
+  return `${formatARS(cupon.valor)} de descuento ${alcance}${cupon.descripcion ? ` · ${cupon.descripcion}` : ""}`;
+}
+
+async function consultarCuponEnSupabase(codigoTexto) {
+  const limpio = String(codigoTexto || "").trim().toUpperCase();
+  if (!limpio) {
+    return { valido: false, mensaje: "Ingresá un código de descuento." };
+  }
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    return { valido: false, mensaje: "Conectá Supabase para validar códigos de descuento." };
+  }
+
+  const { data, error } = await sb.rpc("validar_codigo_descuento", { p_codigo: limpio });
+  if (error) {
+    console.warn("Error validando cupón:", error);
+    return { valido: false, mensaje: "No se pudo validar el código ahora. Probá de nuevo." };
+  }
+  return data || { valido: false, mensaje: "Código inválido." };
+}
+
+async function aplicarCuponDesdeInput() {
+  const codigo = els.couponInput.value.trim().toUpperCase();
+  if (!codigo) {
+    mostrarFeedbackCupon("Escribí un código para aplicar.");
+    return;
+  }
+
+  els.applyCouponBtn.disabled = true;
+  els.applyCouponBtn.textContent = "...";
+  mostrarFeedbackCupon("");
+
+  const res = await consultarCuponEnSupabase(codigo);
+
+  els.applyCouponBtn.disabled = false;
+  els.applyCouponBtn.textContent = "Aplicar";
+
+  if (!res.valido) {
+    mostrarFeedbackCupon(res.mensaje || "Código inválido o desactivado.", "error");
+    return;
+  }
+
+  state.cuponAplicado = {
+    codigo: res.codigo,
+    descripcion: res.descripcion || "",
+    tipo: res.tipo,
+    valor: Number(res.valor),
+    solo_vapes: Boolean(res.solo_vapes)
+  };
+  guardarCupon();
+  els.couponInput.value = "";
+  renderCarrito();
+  mostrarToast(`Código ${res.codigo} aplicado`);
+}
+
+function quitarCupon() {
+  state.cuponAplicado = null;
+  guardarCupon();
+  mostrarFeedbackCupon("");
+  renderCarrito();
+}
+
+function calcularTotalesCarrito() {
+  let subtotalTotal = 0;
+  let subtotalVapes = 0;
+  let unidadesTotal = 0;
+  let unidadesVapes = 0;
+
+  for (const item of state.carrito) {
+    const prod = state.productos.find((p) => p.id === item.id);
+    if (!prod) continue;
+    const unitario = calcularPrecioPublico(prod);
+    const sub = unitario * item.cantidad;
+    subtotalTotal += sub;
+    unidadesTotal += item.cantidad;
+    if (prod.categoria === "vapes") {
+      subtotalVapes += sub;
+      unidadesVapes += item.cantidad;
+    }
+  }
+
+  let descuento = 0;
+  let avisoSoloVapes = false;
+
+  if (state.cuponAplicado && subtotalTotal > 0) {
+    const c = state.cuponAplicado;
+    const baseMonto = c.solo_vapes ? subtotalVapes : subtotalTotal;
+    const baseUnidades = c.solo_vapes ? unidadesVapes : unidadesTotal;
+
+    if (c.solo_vapes && unidadesVapes === 0) {
+      avisoSoloVapes = true;
+      descuento = 0;
+    } else if (c.tipo === "porcentaje") {
+      descuento = Math.round(baseMonto * (Number(c.valor) / 100));
+    } else if (c.tipo === "monto_unidad") {
+      descuento = Math.round(Number(c.valor) * baseUnidades);
+    } else if (c.tipo === "monto_fijo") {
+      descuento = baseUnidades > 0 ? Math.round(Number(c.valor)) : 0;
+    }
+
+    descuento = Math.min(Math.max(0, descuento), baseMonto);
+  }
+
+  const totalFinal = Math.max(0, subtotalTotal - descuento);
+  return { subtotalTotal, descuento, totalFinal, avisoSoloVapes };
+}
+
+// =========================================================
+// CARRITO
+// =========================================================
 function obtenerLimiteCantidad(saborObj) {
   if (!saborObj) return 0;
   if (saborObj.estado === "stock") {
@@ -542,7 +970,7 @@ function agregarAlCarrito(productId, saborNombre) {
   const saborObj = prod.sabores.find((s) => s.nombre === saborNombre);
   const maxCant = obtenerLimiteCantidad(saborObj);
   if (!saborObj || maxCant <= 0) {
-    mostrarToast("Ese sabor no está disponible hoy");
+    mostrarToast("Esa opción no está disponible hoy");
     return;
   }
 
@@ -573,7 +1001,7 @@ function agregarAlCarrito(productId, saborNombre) {
   setTimeout(() => els.cartBadge.classList.remove("is-pop"), 260);
 
   const sufijo = saborObj.estado === "pedido" ? " · A pedido" : "";
-  mostrarToast(`Agregado: ${prod.nombre} (${saborNombre}${sufijo})`);
+  mostrarToast(`Agregado: ${prod.nombre}${sufijo}`);
 }
 
 function cambiarCantidad(index, delta) {
@@ -608,27 +1036,37 @@ function renderCarrito() {
   const totalUnidades = state.carrito.reduce((acc, item) => acc + item.cantidad, 0);
   els.cartBadge.textContent = totalUnidades;
 
+  // Render estado visual del cupón
+  if (state.cuponAplicado) {
+    els.couponInputRow.hidden = true;
+    els.couponAppliedBox.hidden = false;
+    els.couponAppliedCode.textContent = `🏷️ ${state.cuponAplicado.codigo}`;
+    els.couponAppliedDesc.textContent = describirCupon(state.cuponAplicado);
+  } else {
+    els.couponInputRow.hidden = false;
+    els.couponAppliedBox.hidden = true;
+  }
+
   if (state.carrito.length === 0) {
     els.cartItems.innerHTML = `
       <div class="cart-empty">
-        Tu pedido está vacío.<br />Elegí un vape del catálogo para empezar.
+        Tu pedido está vacío.<br />Elegí un producto del catálogo para empezar.
       </div>
     `;
+    els.cartSubtotalRow.hidden = true;
+    els.cartDiscountRow.hidden = true;
     els.cartTotal.textContent = "$0";
     els.sendWhatsAppBtn.disabled = true;
     return;
   }
-
-  let totalARS = 0;
 
   els.cartItems.innerHTML = state.carrito
     .map((item, idx) => {
       const prod = state.productos.find((p) => p.id === item.id);
       if (!prod) return "";
       const saborObj = prod.sabores.find((s) => s.nombre === item.sabor);
-      const precioUnitario = calcularPrecioPublico(prod.costoUSD);
+      const precioUnitario = calcularPrecioPublico(prod);
       const subtotal = precioUnitario * item.cantidad;
-      totalARS += subtotal;
 
       const pillEstado = !saborObj || saborObj.estado === "agotado"
         ? `<span class="stock-pill stock-pill--agotado">Sin stock</span>`
@@ -636,13 +1074,20 @@ function renderCarrito() {
         ? `<span class="stock-pill stock-pill--stock">En stock</span>`
         : `<span class="stock-pill stock-pill--pedido">A pedido</span>`;
 
+      const prefijoOpcion =
+        prod.categoria === "cargadores"
+          ? ""
+          : prod.categoria === "airpods"
+          ? "Versión: "
+          : "Sabor: ";
+
       return `
         <div class="cart-item">
           <div class="cart-item__top">
             <div>
-              <div class="cart-item__name">${item.nombre}</div>
+              <div class="cart-item__name">${escapeHTML(item.nombre)}</div>
               <div class="cart-item__flavor">
-                <span>Sabor: ${item.sabor}</span>
+                <span>${prefijoOpcion}${escapeHTML(item.sabor)}</span>
                 ${pillEstado}
               </div>
             </div>
@@ -661,7 +1106,26 @@ function renderCarrito() {
     })
     .join("");
 
-  els.cartTotal.textContent = formatARS(totalARS);
+  const { subtotalTotal, descuento, totalFinal, avisoSoloVapes } = calcularTotalesCarrito();
+
+  if (avisoSoloVapes) {
+    mostrarFeedbackCupon("Este código aplica solo a vapes (sumá un vape para ver el descuento).", "warn");
+  } else if (state.cuponAplicado && descuento > 0) {
+    mostrarFeedbackCupon("");
+  }
+
+  if (descuento > 0 && state.cuponAplicado) {
+    els.cartSubtotalRow.hidden = false;
+    els.cartDiscountRow.hidden = false;
+    els.cartSubtotal.textContent = formatARS(subtotalTotal);
+    els.cartDiscountLabel.textContent = `Descuento (${state.cuponAplicado.codigo})`;
+    els.cartDiscountValue.textContent = `-${formatARS(descuento)}`;
+  } else {
+    els.cartSubtotalRow.hidden = true;
+    els.cartDiscountRow.hidden = true;
+  }
+
+  els.cartTotal.textContent = formatARS(totalFinal);
   els.sendWhatsAppBtn.disabled = state.enviandoPedido;
 }
 
@@ -672,18 +1136,40 @@ function toggleCarrito(abrir) {
   document.body.style.overflow = abrir ? "hidden" : "";
 }
 
-// Registra el pedido como PENDIENTE en Supabase y abre WhatsApp con el # de pedido
+// Registra el pedido como PENDIENTE en Supabase (re-validando cupón) y abre WhatsApp
 async function enviarPedidoWhatsApp() {
   if (state.carrito.length === 0 || state.enviandoPedido) return;
 
   state.enviandoPedido = true;
   els.sendWhatsAppBtn.disabled = true;
+  els.sendWhatsAppBtn.textContent = "Validando pedido...";
+
+  // Si hay un cupón aplicado, re-validarlo en vivo antes de confirmar
+  if (state.cuponAplicado) {
+    const check = await consultarCuponEnSupabase(state.cuponAplicado.codigo);
+    if (!check.valido) {
+      state.cuponAplicado = null;
+      guardarCupon();
+      renderCarrito();
+      mostrarFeedbackCupon("Tu código fue desactivado o ya no es válido. Revisá el nuevo total.", "error");
+      state.enviandoPedido = false;
+      els.sendWhatsAppBtn.textContent = "Enviar pedido por WhatsApp";
+      els.sendWhatsAppBtn.disabled = false;
+      return;
+    }
+    state.cuponAplicado = {
+      codigo: check.codigo,
+      descripcion: check.descripcion || "",
+      tipo: check.tipo,
+      valor: Number(check.valor),
+      solo_vapes: Boolean(check.solo_vapes)
+    };
+    guardarCupon();
+  }
+
+  const waWindow = window.open("", "_blank");
   els.sendWhatsAppBtn.textContent = "Registrando pedido...";
 
-  // Abrir pestaña sincrónicamente para evitar bloqueo de popups en navegador/móvil
-  const waWindow = window.open("", "_blank");
-
-  let totalARS = 0;
   let tieneAPedido = false;
   const itemsPayload = [];
   const lineasProductos = [];
@@ -692,9 +1178,8 @@ async function enviarPedidoWhatsApp() {
     const prod = state.productos.find((p) => p.id === item.id);
     if (!prod) continue;
     const saborObj = prod.sabores.find((s) => s.nombre === item.sabor);
-    const precioUnitario = calcularPrecioPublico(prod.costoUSD);
+    const precioUnitario = calcularPrecioPublico(prod);
     const subtotal = precioUnitario * item.cantidad;
-    totalARS += subtotal;
 
     const esAPedido = saborObj?.estado !== "stock";
     if (esAPedido) tieneAPedido = true;
@@ -716,12 +1201,14 @@ async function enviarPedidoWhatsApp() {
     );
   }
 
+  const { subtotalTotal, descuento, totalFinal } = calcularTotalesCarrito();
+  const codigoUsado = descuento > 0 && state.cuponAplicado ? state.cuponAplicado.codigo : null;
+
   const nombre = els.customerName.value.trim();
   const entrega = els.deliveryMethod.value;
   const pago = els.paymentMethod.value;
   const horarioNota = els.customerAddress.value.trim();
 
-  // Intentar registrar el pedido como PENDIENTE en Supabase
   let pedidoId = null;
   const sb = getSupabaseClient();
   if (sb && itemsPayload.length > 0) {
@@ -731,9 +1218,11 @@ async function enviarPedidoWhatsApp() {
         p_entrega: entrega,
         p_pago: pago,
         p_horario_nota: horarioNota,
-        p_total_ars: Math.round(totalARS),
+        p_total_ars: Math.round(totalFinal),
         p_dolar_cotizacion: state.dolarCripto,
-        p_items: itemsPayload
+        p_items: itemsPayload,
+        p_codigo_descuento: codigoUsado,
+        p_descuento_ars: Math.round(descuento)
       });
       if (!error && data) {
         pedidoId = data;
@@ -754,14 +1243,16 @@ async function enviarPedidoWhatsApp() {
     "",
     ...lineasProductos,
     "",
-    `*Total estimado:* ${formatARS(totalARS)}`,
+    codigoUsado ? `*Subtotal:* ${formatARS(subtotalTotal)}` : null,
+    codigoUsado ? `*Código descuento (${codigoUsado}):* -${formatARS(descuento)}` : null,
+    `*Total estimado:* ${formatARS(totalFinal)}`,
     nombre ? `*Nombre:* ${nombre}` : null,
     `*Entrega:* ${entrega}`,
     horarioNota ? `*Horario estimado:* ${horarioNota}` : null,
     `*Medio de pago:* ${pago}`,
     "",
     tieneAPedido
-      ? "¿Me confirmás disponibilidad de los sabores a pedido y horario para coordinar?"
+      ? "¿Me confirmás disponibilidad de los productos a pedido y horario para coordinar?"
       : "¿Me confirmás stock y disponibilidad horaria?"
   ]
     .filter((l) => l !== null)
@@ -813,6 +1304,17 @@ function initRevealObserver() {
 }
 
 function initEvents() {
+  // Categorías
+  els.categoryTabs.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-category]");
+    if (!tab) return;
+    els.categoryTabs.querySelectorAll(".cat-tab").forEach((t) => t.classList.remove("is-active"));
+    tab.classList.add("is-active");
+    state.categoriaActiva = tab.dataset.category;
+    renderBrandFilters();
+    renderProductos();
+  });
+
   els.searchInput.addEventListener("input", (e) => {
     state.busqueda = e.target.value;
     els.clearSearchBtn.hidden = state.busqueda.length === 0;
@@ -854,12 +1356,16 @@ function initEvents() {
   });
 
   els.resetFiltersBtn.addEventListener("click", () => {
+    state.categoriaActiva = "all";
     state.marcaActiva = "all";
     state.disponibilidadActiva = "all";
     state.perfilActivo = "all";
     state.busqueda = "";
     els.searchInput.value = "";
     els.clearSearchBtn.hidden = true;
+    els.categoryTabs.querySelectorAll(".cat-tab").forEach((t) => {
+      t.classList.toggle("is-active", t.dataset.category === "all");
+    });
     renderBrandFilters();
     els.availabilityFilters.querySelectorAll(".profile-chip").forEach((b) => {
       b.classList.toggle("is-active", b.dataset.avail === "all");
@@ -875,10 +1381,49 @@ function initEvents() {
     renderProductos();
   });
 
+  // Cambio dinámico en los selectores de Cable / Enchufe de Cargadores iPhone
+  els.productGrid.addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-charger-cable], [data-charger-plug]");
+    if (!sel) return;
+    const prodId = sel.dataset.chargerCable || sel.dataset.chargerPlug;
+    const prod = state.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    const cable = document.getElementById(`cable-${prodId}`)?.value;
+    const plug = document.getElementById(`plug-${prodId}`)?.value;
+    const variante = encontrarVarianteCargador(prod, cable, plug);
+    const st = textoEstadoVariante(variante);
+    const ok = saborEsPedible(variante);
+
+    const statusPill = document.getElementById(`charger-status-${prodId}`);
+    if (statusPill) {
+      statusPill.className = `stock-pill ${st.clase}`;
+      statusPill.textContent = st.texto;
+    }
+
+    const addBtn = document.getElementById(`add-btn-${prodId}`);
+    if (addBtn) {
+      addBtn.disabled = !ok;
+      addBtn.textContent = ok ? "Agregar" : "Sin stock hoy";
+    }
+  });
+
+  // Clicks en catálogo (Agregar / Vista rápida)
   els.productGrid.addEventListener("click", (e) => {
     const addBtn = e.target.closest("[data-add-id]");
     if (addBtn) {
       const id = addBtn.dataset.addId;
+      const prod = state.productos.find((p) => p.id === id);
+      if (!prod) return;
+
+      if (prod.categoria === "cargadores") {
+        const cable = document.getElementById(`cable-${id}`)?.value;
+        const plug = document.getElementById(`plug-${id}`)?.value;
+        const variante = encontrarVarianteCargador(prod, cable, plug);
+        if (variante) agregarAlCarrito(id, variante.nombre);
+        return;
+      }
+
       const select = document.getElementById(`flavor-${id}`);
       if (select) agregarAlCarrito(id, select.value);
       return;
@@ -977,6 +1522,17 @@ function initEvents() {
     els.contactForm.reset();
   });
 
+  // Cupón de descuento
+  els.applyCouponBtn.addEventListener("click", aplicarCuponDesdeInput);
+  els.couponInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      aplicarCuponDesdeInput();
+    }
+  });
+  els.removeCouponBtn.addEventListener("click", quitarCupon);
+
+  // Carrito
   els.cartItems.addEventListener("click", (e) => {
     const qtyBtn = e.target.closest("[data-qty-idx]");
     if (qtyBtn) {
@@ -1016,6 +1572,23 @@ async function init() {
   const resultado = await getCatalogo();
   state.productos = resultado.productos;
   state.origenDatos = resultado.origen;
+
+  // Si había un cupón guardado en localStorage, verificar que siga activo en Supabase
+  if (state.cuponAplicado && supabaseEstaConfigurado()) {
+    const check = await consultarCuponEnSupabase(state.cuponAplicado.codigo);
+    if (check.valido) {
+      state.cuponAplicado = {
+        codigo: check.codigo,
+        descripcion: check.descripcion || "",
+        tipo: check.tipo,
+        valor: Number(check.valor),
+        solo_vapes: Boolean(check.solo_vapes)
+      };
+    } else {
+      state.cuponAplicado = null;
+    }
+    guardarCupon();
+  }
 
   renderBrandFilters();
   renderStats();

@@ -24,7 +24,7 @@
         </div>
       </div>
 
-      <p class="muted">Ingresá con tu usuario administrador de Supabase para confirmar ventas, actualizar tu stock propio y cargar el PDF diario del proveedor.</p>
+      <p class="muted">Ingresá con tu usuario administrador de Supabase para confirmar ventas, gestionar vapes, cargadores, AirPods, códigos de descuento y el PDF diario.</p>
 
       <form id="loginForm" class="stack-form">
         <label class="field-label">
@@ -69,7 +69,7 @@
           <strong id="kpiPendingOrders">0</strong>
         </div>
         <div class="stat-card stat-card--ok">
-          <span class="stat-card__label">Sabores en stock propio</span>
+          <span class="stat-card__label">Opciones en stock propio</span>
           <strong id="kpiStock">0</strong>
         </div>
         <div class="stat-card">
@@ -86,9 +86,10 @@
         <button type="button" class="tab is-active" data-tab="pedidos">
           🧾 Pedidos <span class="tab-badge" id="tabPendingBadge" hidden>0</span>
         </button>
-        <button type="button" class="tab" data-tab="stock">📦 Stock y Sabores</button>
+        <button type="button" class="tab" data-tab="stock">📦 Catálogo y Stock</button>
+        <button type="button" class="tab" data-tab="descuentos">🏷️ Descuentos</button>
         <button type="button" class="tab" data-tab="pdf">📄 Importar PDF</button>
-        <button type="button" class="tab" data-tab="nuevo">➕ Nuevo Modelo</button>
+        <button type="button" class="tab" data-tab="nuevo">➕ Nuevo Producto</button>
       </div>
 
       <!-- TAB 1: PEDIDOS PENDIENTES E HISTORIAL -->
@@ -108,10 +109,16 @@
         </div>
       </section>
 
-      <!-- TAB 2: STOCK Y SABORES -->
+      <!-- TAB 2: CATÁLOGO Y STOCK (VAPES, CARGADORES, AIRPODS) -->
       <section id="tab-stock" class="tab-panel" hidden>
         <div class="toolbar">
-          <input type="text" id="adminSearch" class="input" placeholder="Buscar modelo, marca o sabor..." />
+          <input type="text" id="adminSearch" class="input" placeholder="Buscar producto, marca, sabor o variante..." />
+          <select id="adminCategoryFilter" class="input select-auto">
+            <option value="all">Todas las categorías</option>
+            <option value="vapes">💨 Vapes</option>
+            <option value="cargadores">🔌 Cargadores iPhone</option>
+            <option value="airpods">🎧 AirPods</option>
+          </select>
           <select id="adminBrandFilter" class="input select-auto">
             <option value="all">Todas las marcas</option>
           </select>
@@ -123,23 +130,85 @@
         </div>
       </section>
 
-      <!-- TAB 3: IMPORTAR PDF DEL PROVEEDOR -->
+      <!-- TAB 3: CÓDIGOS DE DESCUENTO -->
+      <section id="tab-descuentos" class="tab-panel" hidden>
+        <div class="discounts-layout">
+          <form id="discountForm" class="panel-card stack-form">
+            <div class="panel-head-inline">
+              <h2 id="discountFormTitle">Crear código de descuento</h2>
+              <button type="button" class="btn btn--ghost btn--sm" id="cancelEditDiscountBtn" hidden>Cancelar edición</button>
+            </div>
+            <p class="muted">Creá códigos para precio especial de amigos o promos. Solo los códigos activos se pueden usar en el carrito.</p>
+
+            <input type="hidden" id="dcEditId" value="" />
+
+            <div class="form-grid">
+              <label class="field-label">
+                <span>Código * (sin espacios)</span>
+                <input type="text" id="dcCodigo" class="input input-upper" placeholder="Ej: AMIGOS" required />
+              </label>
+              <label class="field-label">
+                <span>Descripción (visible en el carrito)</span>
+                <input type="text" id="dcDescripcion" class="input" placeholder="Ej: Precio amigos en vapes" />
+              </label>
+              <label class="field-label">
+                <span>Tipo de descuento *</span>
+                <select id="dcTipo" class="input">
+                  <option value="porcentaje">Porcentaje (% OFF)</option>
+                  <option value="monto_unidad">Monto fijo por unidad ($ ARS)</option>
+                  <option value="monto_fijo">Monto fijo total ($ ARS)</option>
+                </select>
+              </label>
+              <label class="field-label">
+                <span id="dcValorLabel">Valor (% de descuento) *</span>
+                <input type="number" id="dcValor" class="input" step="0.01" min="0.01" placeholder="Ej: 15" required />
+              </label>
+            </div>
+
+            <div class="checkbox-stack">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="dcSoloVapes" checked />
+                <span>Aplicar solo a <strong>Vapes</strong> (recomendado para precio amigos)</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="dcActivo" checked />
+                <span>Código activo (habilitado para usar ahora)</span>
+              </label>
+            </div>
+
+            <button type="submit" class="btn btn--primary" id="dcSubmitBtn">Crear código</button>
+          </form>
+
+          <div class="panel-card">
+            <div class="panel-head-inline">
+              <h2>Códigos cargados</h2>
+              <button type="button" class="btn btn--ghost btn--sm" id="refreshDiscountsBtn">↻ Actualizar</button>
+            </div>
+            <div id="discountsList" class="discounts-list">
+              <p class="muted">Cargando códigos...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: IMPORTAR PDF DEL PROVEEDOR (CON PROTECCIÓN ANTI-BORRADO) -->
       <section id="tab-pdf" class="tab-panel" hidden>
         <div class="panel-card">
-          <h2>Sincronizar con el PDF diario del proveedor</h2>
+          <h2>Sincronizar vapes con el PDF diario del proveedor</h2>
           <p class="muted">
-            Subí el PDF que te manda tu proveedor hoy. El sistema lee cada página, detecta qué modelos y sabores vinieron disponibles y te muestra el resumen antes de guardar.
-            <strong>Tu stock propio nunca se borra:</strong> solo actualiza la columna <em>Disponible en proveedor</em> (y opcionalmente los precios USD si cambiaron).
+            Subí el PDF diario de vapes. El sistema reconstruye cada línea (incluso los títulos curvos y textos espaciados de Canva), valida que la lectura sea real y recién ahí te habilita guardar.
+            <strong>Tu stock propio, tus Cargadores iPhone y tus AirPods nunca se tocan.</strong>
           </p>
 
           <label class="dropzone" id="pdfDropzone" for="pdfFileInput">
             <input type="file" id="pdfFileInput" accept="application/pdf" hidden />
             <div class="dropzone__icon">📄</div>
             <strong>Tocá para elegir el PDF del proveedor o arrastralo acá</strong>
-            <span class="muted">Ej: Vapers (22).pdf · Se procesa en tu navegador sin subir el archivo a ningún lado</span>
+            <span class="muted">Ej: Vapers (22).pdf · Si el PDF falla o está vacío, se bloquea cualquier cambio automáticamente</span>
           </label>
 
           <div id="pdfProgress" class="progress-box" hidden></div>
+          <div id="pdfErrorBox" class="alert-danger" hidden></div>
 
           <div id="pdfPreview" class="preview-box" hidden>
             <div class="preview-header">
@@ -150,7 +219,11 @@
               <div class="preview-actions">
                 <label class="checkbox-inline">
                   <input type="checkbox" id="optDisableMissing" checked />
-                  <span>Apagar en proveedor los sabores que NO están en este PDF</span>
+                  <span>Apagar en proveedor los sabores que NO vinieron en los modelos <strong>detectados</strong> en este PDF</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optDisableMissingModels" />
+                  <span>Apagar también los modelos de vape completos que NO aparecieron en este PDF (desactivado por seguridad)</span>
                 </label>
                 <label class="checkbox-inline">
                   <input type="checkbox" id="optUpdatePrices" />
@@ -169,40 +242,53 @@
         </div>
       </section>
 
-      <!-- TAB 4: NUEVO MODELO -->
+      <!-- TAB 5: NUEVO PRODUCTO (VAPES / CARGADORES / AIRPODS) -->
       <section id="tab-nuevo" class="tab-panel" hidden>
         <form id="newProductForm" class="panel-card stack-form">
-          <h2>Cargar nuevo modelo al catálogo</h2>
+          <h2>Cargar nuevo producto al catálogo</h2>
+
           <div class="form-grid">
             <label class="field-label">
+              <span>Categoría *</span>
+              <select id="npCategoria" class="input">
+                <option value="vapes">💨 Vape</option>
+                <option value="cargadores">🔌 Cargador iPhone (Base + Cable)</option>
+                <option value="airpods">🎧 AirPods</option>
+              </select>
+            </label>
+            <label class="field-label">
               <span>Nombre del modelo *</span>
-              <input type="text" id="npNombre" class="input" placeholder="Ej: Ignite V600" required />
+              <input type="text" id="npNombre" class="input" placeholder="Ej: AirPods Pro 2 / Ignite V600" required />
             </label>
             <label class="field-label">
               <span>Marca *</span>
-              <input type="text" id="npMarca" class="input" placeholder="Ej: Ignite" required />
+              <input type="text" id="npMarca" class="input" placeholder="Ej: Apple / Ignite / Elfbar" required />
             </label>
-            <label class="field-label">
+            <label class="field-label" id="npPuffsGroup">
               <span>Puffs *</span>
-              <input type="number" id="npPuffs" class="input" placeholder="Ej: 60000" min="100" required />
+              <input type="number" id="npPuffs" class="input" placeholder="Ej: 40000" min="0" value="40000" />
             </label>
             <label class="field-label">
-              <span>Costo USD (5 unidades) *</span>
-              <input type="number" id="npCosto" class="input" step="0.01" min="0" placeholder="Ej: 14.50" required />
+              <span>Costo USD (usado si no ponés precio fijo ARS)</span>
+              <input type="number" id="npCosto" class="input" step="0.01" min="0" placeholder="Ej: 14.50" />
             </label>
             <label class="field-label">
-              <span>Ruta de imagen</span>
-              <input type="text" id="npImagen" class="input" placeholder="img/productos/ignite-v600.png" />
+              <span>Precio fijo al público en $ ARS (opcional)</span>
+              <input type="number" id="npPrecioArs" class="input" step="100" min="0" placeholder="Ej: 45000 (dejar vacío para usar USD + 30%)" />
             </label>
             <label class="field-label">
-              <span>Etiqueta opcional (ej: PROMO)</span>
+              <span>Ruta o URL de la foto</span>
+              <input type="text" id="npImagen" class="input" placeholder="img/productos/mi-producto.png (o link https://...)" />
+            </label>
+            <label class="field-label">
+              <span>Etiqueta opcional (ej: PROMO / NUEVO)</span>
               <input type="text" id="npTag" class="input" placeholder="Dejar vacío si no aplica" />
             </label>
           </div>
 
           <label class="field-label">
-            <span>Nota aclaratoria opcional</span>
-            <input type="text" id="npNota" class="input" placeholder="Ej: Incluye cable USB-C / Lote promocional" />
+            <span>Descripción / nota aclaratoria opcional</span>
+            <input type="text" id="npNota" class="input" placeholder="Ej: Incluye base 20W + cable / Estuche USB-C" />
           </label>
 
           <label class="checkbox-inline">
@@ -211,11 +297,11 @@
           </label>
 
           <label class="field-label">
-            <span>Sabores iniciales (uno por línea) *</span>
-            <textarea id="npSabores" class="input textarea" rows="6" placeholder="Watermelon Ice&#10;Strawberry Kiwi&#10;Miami Mint" required></textarea>
+            <span id="npSaboresLabel">Sabores / Variantes iniciales (uno por línea) *</span>
+            <textarea id="npSabores" class="input textarea" rows="5" placeholder="Watermelon Ice&#10;Strawberry Kiwi&#10;Miami Mint" required></textarea>
           </label>
 
-          <button type="submit" class="btn btn--primary" id="npSubmitBtn">Guardar modelo en Supabase</button>
+          <button type="submit" class="btn btn--primary" id="npSubmitBtn">Guardar producto en Supabase</button>
         </form>
       </section>
     </main>
@@ -227,6 +313,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="js/config.js"></script>
   <script src="js/supabase-client.js"></script>
+  <script src="js/products.js"></script>
   <script src="js/admin.js"></script>
 </body>
 </html>

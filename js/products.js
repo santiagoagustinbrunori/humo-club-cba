@@ -1,6 +1,21 @@
+// Constantes de opciones de Cargadores iPhone (compartidas entre tienda y admin)
+const CHARGER_CABLES = [
+  "USB-C (iPhone 15 en adelante)",
+  "Lightning (iPhone 14 y anteriores)"
+];
+
+const CHARGER_PLUGS = [
+  "Pata argentina (normal)",
+  "Pata circular europea"
+];
+
+function buildChargerVariantName(cable, plug) {
+  return `Cable: ${cable} | Base: ${plug}`;
+}
+
 // Respaldo local (se usa solo si todavía no pegaste tus credenciales de Supabase en js/config.js)
 const LOCAL_PRODUCTS = [
-  {
+{
     id: "elfbar-40k-sweet-king",
     nombre: "Elfbar 40k Sweet King",
     marca: "Elfbar",
@@ -367,6 +382,57 @@ const LOCAL_PRODUCTS = [
       { nombre: "Miami Mint", stockPropio: 0, disponibleProveedor: true },
       { nombre: "Watermelon", stockPropio: 0, disponibleProveedor: true }
     ]
+  },
+  {
+    id: "cargador-iphone-20w",
+    nombre: "Cargador iPhone 20W (Base + Cable)",
+    marca: "Apple",
+    categoria: "cargadores",
+    puffs: 0,
+    costoUSD: 10.00,
+    precioArsFijo: 20000,
+    esNuevo: true,
+    tag: "NUEVO",
+    nota: "Incluye base de carga rápida 20W + cable a elección. Elegí tipo de cable y enchufe.",
+    imagen: "img/productos/cargador-iphone-20w.png",
+    sabores: [
+      { nombre: "Cable: USB-C (iPhone 15 en adelante) | Base: Pata argentina (normal)", stockPropio: 0, disponibleProveedor: true },
+      { nombre: "Cable: USB-C (iPhone 15 en adelante) | Base: Pata circular europea", stockPropio: 0, disponibleProveedor: true },
+      { nombre: "Cable: Lightning (iPhone 14 y anteriores) | Base: Pata argentina (normal)", stockPropio: 0, disponibleProveedor: true },
+      { nombre: "Cable: Lightning (iPhone 14 y anteriores) | Base: Pata circular europea", stockPropio: 0, disponibleProveedor: true }
+    ]
+  },
+  {
+    id: "airpods-pro-2",
+    nombre: "AirPods Pro (2da Gen)",
+    marca: "Apple",
+    categoria: "airpods",
+    puffs: 0,
+    costoUSD: 25.00,
+    precioArsFijo: 45000,
+    esNuevo: true,
+    tag: "NUEVO",
+    nota: "Cancelación activa de ruido, estuche de carga USB-C y almohadillas de silicona.",
+    imagen: "img/productos/airpods-pro-2.png",
+    sabores: [
+      { nombre: "Estándar (USB-C)", stockPropio: 0, disponibleProveedor: true }
+    ]
+  },
+  {
+    id: "airpods-4",
+    nombre: "AirPods 4",
+    marca: "Apple",
+    categoria: "airpods",
+    puffs: 0,
+    costoUSD: 20.00,
+    precioArsFijo: 38000,
+    esNuevo: true,
+    tag: "NUEVO",
+    nota: "Diseño renovado, sonido espacial y estuche compacto USB-C.",
+    imagen: "img/productos/airpods-4.png",
+    sabores: [
+      { nombre: "Estándar (USB-C)", stockPropio: 0, disponibleProveedor: true }
+    ]
   }
 ];
 
@@ -395,12 +461,19 @@ function normalizarProducto(prod) {
       return a.nombre.localeCompare(b.nombre, "es");
     });
 
+  const categoria = prod.categoria || "vapes";
+  const precioArsFijoRaw = prod.precio_ars_fijo ?? prod.precioArsFijo ?? null;
+  const precioArsFijo =
+    precioArsFijoRaw !== null && Number(precioArsFijoRaw) > 0 ? Number(precioArsFijoRaw) : null;
+
   return {
     id: prod.id,
     nombre: prod.nombre,
     marca: prod.marca,
-    puffs: Number(prod.puffs),
-    costoUSD: Number(prod.costo_usd ?? prod.costoUSD),
+    categoria,
+    puffs: Number(prod.puffs || 0),
+    costoUSD: Number(prod.costo_usd ?? prod.costoUSD ?? 0),
+    precioArsFijo,
     imagen: prod.imagen || "",
     tag: prod.tag || null,
     nota: prod.nota || null,
@@ -412,7 +485,7 @@ function normalizarProducto(prod) {
 
 /**
  * Trae el catálogo en vivo desde Supabase (tablas productos + sabores).
- * Si todavía no configuraste Supabase en config.js o falla la red, usa LOCAL_PRODUCTS.
+ * Soporta productos con y sin migración v2 aplicada todavía.
  */
 async function getCatalogo() {
   const sb = getSupabaseClient();
@@ -424,12 +497,24 @@ async function getCatalogo() {
   }
 
   try {
-    const { data, error } = await sb
+    let { data, error } = await sb
       .from("productos")
-      .select("id, nombre, marca, puffs, costo_usd, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )")
+      .select("id, nombre, marca, categoria, puffs, costo_usd, precio_ars_fijo, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )")
       .eq("activo", true)
       .order("orden", { ascending: true })
       .order("nombre", { ascending: true });
+
+    // Compatibilidad retroactiva si el usuario todavía no corrió supabase_v2_actualizacion.sql
+    if (error && (error.message || "").includes("column")) {
+      const retry = await sb
+        .from("productos")
+        .select("id, nombre, marca, puffs, costo_usd, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )")
+        .eq("activo", true)
+        .order("orden", { ascending: true })
+        .order("nombre", { ascending: true });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) throw error;
     if (!data || data.length === 0) {
