@@ -1,3 +1,5 @@
+const FLASH_POPUP_SESSION_KEY = "humoclub_flash_popup_seen_v3";
+
 const state = {
   productos: [],
   origenDatos: "local",
@@ -26,6 +28,17 @@ const els = {
   statModels: document.getElementById("statModels"),
   statFlavors: document.getElementById("statFlavors"),
   categoryTabs: document.getElementById("categoryTabs"),
+  flashCategoryTab: document.getElementById("flashCategoryTab"),
+  flashActiveBanner: document.getElementById("flashActiveBanner"),
+  flashBannerText: document.getElementById("flashBannerText"),
+  flashBannerBtn: document.getElementById("flashBannerBtn"),
+  flashSaleModalOverlay: document.getElementById("flashSaleModalOverlay"),
+  flashSaleModal: document.getElementById("flashSaleModal"),
+  closeFlashModal: document.getElementById("closeFlashModal"),
+  flashModalDesc: document.getElementById("flashModalDesc"),
+  flashModalPreview: document.getElementById("flashModalPreview"),
+  flashModalViewBtn: document.getElementById("flashModalViewBtn"),
+  flashModalLaterBtn: document.getElementById("flashModalLaterBtn"),
   searchInput: document.getElementById("searchInput"),
   clearSearchBtn: document.getElementById("clearSearchBtn"),
   brandFilterBlock: document.getElementById("brandFilterBlock"),
@@ -111,10 +124,11 @@ function formatBadgeIzquierdo(prod) {
 function labelCategoria(cat) {
   if (cat === "cargadores") return "Cargadores iPhone";
   if (cat === "airpods") return "AirPods";
+  if (cat === "ofertas") return "Ofertas Relámpago";
   return "Vapes";
 }
 
-function calcularPrecioPublico(prod) {
+function calcularPrecioRegular(prod) {
   if (typeof prod === "number") {
     const bruto = prod * state.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
     const paso = STORE_CONFIG.redondeo || 1;
@@ -126,6 +140,25 @@ function calcularPrecioPublico(prod) {
   const bruto = Number(prod.costoUSD || 0) * state.dolarCripto * (1 + STORE_CONFIG.margenGanancia);
   const paso = STORE_CONFIG.redondeo || 1;
   return Math.ceil(bruto / paso) * paso;
+}
+
+function calcularPrecioPublico(prod) {
+  if (typeof prod === "object" && esOfertaRelampagoActiva(prod)) {
+    return Math.round(Number(prod.precioOfertaArs));
+  }
+  return calcularPrecioRegular(prod);
+}
+
+function calcularPorcentajeOferta(prod) {
+  if (!esOfertaRelampagoActiva(prod)) return 0;
+  const regular = calcularPrecioRegular(prod);
+  const promo = Math.round(Number(prod.precioOfertaArs));
+  if (regular <= 0 || promo >= regular) return 0;
+  return Math.round(((regular - promo) / regular) * 100);
+}
+
+function obtenerProductosEnOferta() {
+  return state.productos.filter((p) => esOfertaRelampagoActiva(p));
 }
 
 function saborEsPedible(sabor) {
@@ -185,6 +218,152 @@ function actualizarStatusHero(dolarEnVivo) {
     : `${sufijoStock} · Córdoba`;
 }
 
+// =========================================================
+// OFERTAS RELÁMPAGO: POP-UP ROJO + BANNER + TAB DEDICADA
+// =========================================================
+function marcarPopupOfertasVisto() {
+  try {
+    sessionStorage.setItem(FLASH_POPUP_SESSION_KEY, "1");
+  } catch {
+    // ignorar si sessionStorage está restringido
+  }
+}
+
+function yaSeVioPopupOfertasEnSesion() {
+  try {
+    return sessionStorage.getItem(FLASH_POPUP_SESSION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function limpiarPopupOfertasVisto() {
+  try {
+    sessionStorage.removeItem(FLASH_POPUP_SESSION_KEY);
+  } catch {
+    // ignorar
+  }
+}
+
+function renderPopupOfertasPreview(ofertas) {
+  const visibles = ofertas.slice(0, 4);
+  const restantes = ofertas.length - visibles.length;
+
+  els.flashModalDesc.textContent =
+    ofertas.length === 1
+      ? "Tenemos 1 producto en oferta relámpago hoy. ¡Aprovechá el precio promocional!"
+      : `Tenemos ${ofertas.length} productos en oferta relámpago hoy. ¡Aprovechá los precios promocionales!`;
+
+  els.flashModalPreview.innerHTML =
+    visibles
+      .map((prod) => {
+        const regular = calcularPrecioRegular(prod);
+        const promo = calcularPrecioPublico(prod);
+        const pct = calcularPorcentajeOferta(prod);
+        return `
+          <div class="flash-preview-item">
+            <div>
+              <div class="flash-preview-item__name">${escapeHTML(prod.nombre)}</div>
+              <div class="flash-preview-item__meta">${escapeHTML(prod.marca)}${pct > 0 ? ` · ${pct}% OFF` : ""}</div>
+            </div>
+            <div class="flash-preview-item__prices">
+              ${regular > promo ? `<span class="flash-preview-item__old">${formatARS(regular)}</span>` : ""}
+              <span class="flash-preview-item__new">${formatARS(promo)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("") +
+    (restantes > 0
+      ? `<p class="flash-preview-more">+ ${restantes} ${restantes === 1 ? "producto más en oferta" : "productos más en oferta"}</p>`
+      : "");
+}
+
+function abrirPopupOfertaRelampago() {
+  const ofertas = obtenerProductosEnOferta();
+  if (ofertas.length === 0) return;
+
+  renderPopupOfertasPreview(ofertas);
+  els.flashSaleModalOverlay.classList.add("is-open");
+  els.flashSaleModal.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+}
+
+function cerrarPopupOfertaRelampago() {
+  marcarPopupOfertasVisto();
+  els.flashSaleModalOverlay.classList.remove("is-open");
+  els.flashSaleModal.setAttribute("aria-hidden", "true");
+  document.body.style.overflow = "";
+}
+
+function irASeccionOfertas() {
+  cerrarPopupOfertaRelampago();
+  state.categoriaActiva = "ofertas";
+  state.marcaActiva = "all";
+  state.disponibilidadActiva = "all";
+  state.perfilActivo = "all";
+  state.busqueda = "";
+  els.searchInput.value = "";
+  els.clearSearchBtn.hidden = true;
+
+  els.categoryTabs.querySelectorAll(".cat-tab").forEach((t) => {
+    t.classList.toggle("is-active", t.dataset.category === "ofertas");
+  });
+  els.availabilityFilters.querySelectorAll(".profile-chip").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.avail === "all");
+  });
+  els.profileFilters.querySelectorAll(".profile-chip").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.profile === "all");
+  });
+
+  renderBrandFilters();
+  renderProductos();
+
+  const catalogoEl = document.getElementById("catalogo");
+  if (catalogoEl) {
+    catalogoEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function actualizarUIOfertas(intentarAbrirPopup = false) {
+  const ofertas = obtenerProductosEnOferta();
+
+  if (ofertas.length === 0) {
+    els.flashCategoryTab.hidden = true;
+    els.flashActiveBanner.hidden = true;
+    limpiarPopupOfertasVisto();
+    if (els.flashSaleModalOverlay.classList.contains("is-open")) {
+      els.flashSaleModalOverlay.classList.remove("is-open");
+      els.flashSaleModal.setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+    }
+    if (state.categoriaActiva === "ofertas") {
+      state.categoriaActiva = "all";
+      els.categoryTabs.querySelectorAll(".cat-tab").forEach((t) => {
+        t.classList.toggle("is-active", t.dataset.category === "all");
+      });
+    }
+    return;
+  }
+
+  els.flashCategoryTab.hidden = false;
+  els.flashCategoryTab.textContent = `⚡ Ofertas (${ofertas.length})`;
+  els.flashActiveBanner.hidden = false;
+  els.flashBannerText.textContent =
+    ofertas.length === 1
+      ? "Hay 1 producto con precio promocional hoy."
+      : `Hay ${ofertas.length} productos con precio promocional hoy.`;
+
+  // Si el pop-up está abierto (ej: al actualizarse el dólar), refrescar precios tachados
+  if (els.flashSaleModalOverlay.classList.contains("is-open")) {
+    renderPopupOfertasPreview(ofertas);
+  } else if (intentarAbrirPopup && !yaSeVioPopupOfertasEnSesion()) {
+    // Mostrar automáticamente una sola vez por sesión
+    marcarPopupOfertasVisto();
+    abrirPopupOfertaRelampago();
+  }
+}
+
 // Persistencia local del carrito y del cupón
 function cargarCarritoGuardado() {
   try {
@@ -227,13 +406,15 @@ function mostrarToast(mensaje) {
   els.toast.textContent = mensaje;
   els.toast.classList.add("is-visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), 2600);
+  toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), 3000);
 }
 
 function renderBrandFilters() {
   const productosEnCat =
     state.categoriaActiva === "all"
       ? state.productos
+      : state.categoriaActiva === "ofertas"
+      ? obtenerProductosEnOferta()
       : state.productos.filter((p) => p.categoria === state.categoriaActiva);
 
   const marcas = ["all", ...new Set(productosEnCat.map((p) => p.marca))];
@@ -289,7 +470,6 @@ function encontrarVarianteCargador(prod, cable, plug) {
   let match = prod.sabores.find((s) => s.nombre === exact);
   if (match) return match;
 
-  // Respaldo tolerante si el admin editó levemente el texto de la variante
   const isUsbC = cable.toLowerCase().includes("usb-c");
   const isEuro = plug.toLowerCase().includes("europea");
   match = prod.sabores.find((s) => {
@@ -316,13 +496,9 @@ function renderSelectorProducto(prod) {
   const pedibles = prod.sabores.filter(saborEsPedible);
   const sinDisponibilidad = pedibles.length === 0;
 
-  // Caso especial: CARGADORES IPHONE (selector de cable + selector de enchufe)
   if (prod.categoria === "cargadores") {
-    const defaultCable = CHARGER_CABLES[0];
-    const defaultPlug = CHARGER_PLUGS[0];
-    // Elegir la primera combinación pedible por defecto
-    let initCable = defaultCable;
-    let initPlug = defaultPlug;
+    let initCable = CHARGER_CABLES[0];
+    let initPlug = CHARGER_PLUGS[0];
     let initVar = encontrarVarianteCargador(prod, initCable, initPlug);
     if (!saborEsPedible(initVar)) {
       outer: for (const c of CHARGER_CABLES) {
@@ -377,7 +553,6 @@ function renderSelectorProducto(prod) {
     `;
   }
 
-  // Caso estándar: VAPES y AIRPODS
   const saboresOrdenados = [...prod.sabores].sort((a, b) => {
     if (state.disponibilidadActiva === "stock") {
       const d = Number(b.estado === "stock") - Number(a.estado === "stock");
@@ -427,9 +602,27 @@ function renderSelectorProducto(prod) {
   `;
 }
 
+function renderPrecioTarjetaHTML(prod) {
+  const regular = calcularPrecioRegular(prod);
+  const finalPrecio = calcularPrecioPublico(prod);
+
+  if (esOfertaRelampagoActiva(prod)) {
+    return `
+      <div class="price-stack">
+        ${regular > finalPrecio ? `<span class="price-old">${formatARS(regular)}</span>` : ""}
+        <p class="price-promo">${formatARS(finalPrecio)}</p>
+      </div>
+    `;
+  }
+  return `<p class="product-card__price">${formatARS(finalPrecio)}</p>`;
+}
+
 function renderProductos() {
   const termino = state.busqueda.trim().toLowerCase();
-  const mostrarPerfiles = state.categoriaActiva === "all" || state.categoriaActiva === "vapes";
+  const mostrarPerfiles =
+    state.categoriaActiva === "all" ||
+    state.categoriaActiva === "vapes" ||
+    state.categoriaActiva === "ofertas";
   els.profileFilterBlock.hidden = !mostrarPerfiles;
   if (!mostrarPerfiles && state.perfilActivo !== "all") {
     state.perfilActivo = "all";
@@ -447,7 +640,12 @@ function renderProductos() {
   els.resetFiltersBtn.hidden = !hayFiltros;
 
   let lista = state.productos.filter((prod) => {
-    if (state.categoriaActiva !== "all" && prod.categoria !== state.categoriaActiva) return false;
+    if (state.categoriaActiva === "ofertas") {
+      if (!esOfertaRelampagoActiva(prod)) return false;
+    } else if (state.categoriaActiva !== "all" && prod.categoria !== state.categoriaActiva) {
+      return false;
+    }
+
     if (state.marcaActiva !== "all" && prod.marca !== state.marcaActiva) return false;
 
     if (state.disponibilidadActiva === "stock") {
@@ -488,12 +686,19 @@ function renderProductos() {
     lista.sort((a, b) => b.puffs - a.puffs);
   }
 
-  els.resultsCount.textContent = `${lista.length} ${lista.length === 1 ? "producto disponible" : "productos disponibles"}`;
+  els.resultsCount.textContent =
+    state.categoriaActiva === "ofertas"
+      ? `⚡ ${lista.length} ${lista.length === 1 ? "producto en oferta relámpago" : "productos en oferta relámpago"}`
+      : `${lista.length} ${lista.length === 1 ? "producto disponible" : "productos disponibles"}`;
 
   if (lista.length === 0) {
     els.productGrid.innerHTML = `
       <div class="empty-state">
-        <p>No encontramos ningún producto con esos filtros. Probá limpiar la búsqueda o cambiar de categoría.</p>
+        <p>${
+          state.categoriaActiva === "ofertas"
+            ? "No hay productos en oferta relámpago que coincidan con esos filtros."
+            : "No encontramos ningún producto con esos filtros. Probá limpiar la búsqueda o cambiar de categoría."
+        }</p>
       </div>
     `;
     return;
@@ -501,9 +706,13 @@ function renderProductos() {
 
   els.productGrid.innerHTML = lista
     .map((prod) => {
-      const precio = calcularPrecioPublico(prod);
+      const enOferta = esOfertaRelampagoActiva(prod);
+      const pctOferta = calcularPorcentajeOferta(prod);
       const estadoModelo = resumenEstadoModelo(prod);
-      const badgeDer = prod.tag
+
+      const badgeDer = enOferta
+        ? `<span class="badge badge--flash">⚡ OFERTA${pctOferta > 0 ? ` -${pctOferta}%` : ""}</span>`
+        : prod.tag
         ? `<span class="badge badge--promo">${escapeHTML(prod.tag)}</span>`
         : prod.esNuevo
         ? `<span class="badge badge--new">NUEVO</span>`
@@ -517,7 +726,7 @@ function renderProductos() {
           : "Ver sabores";
 
       return `
-        <article class="product-card" data-id="${escapeHTML(prod.id)}">
+        <article class="product-card ${enOferta ? "product-card--flash" : ""}" data-id="${escapeHTML(prod.id)}">
           <div class="product-card__media" data-quickview-id="${escapeHTML(prod.id)}">
             <div class="product-card__badges">
               <span class="badge">${escapeHTML(formatBadgeIzquierdo(prod))}</span>
@@ -547,7 +756,7 @@ function renderProductos() {
             ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
 
             <div class="product-card__price-row">
-              <p class="product-card__price">${formatARS(precio)}</p>
+              ${renderPrecioTarjetaHTML(prod)}
               <span class="stock-pill ${estadoModelo.clase}">${estadoModelo.texto}</span>
             </div>
 
@@ -560,13 +769,27 @@ function renderProductos() {
 }
 
 // Vista rápida (Modal de Producto)
+function renderPrecioModalHTML(prod) {
+  const regular = calcularPrecioRegular(prod);
+  const finalPrecio = calcularPrecioPublico(prod);
+  const pct = calcularPorcentajeOferta(prod);
+
+  if (esOfertaRelampagoActiva(prod)) {
+    return `
+      <div class="qv-price-wrap">
+        <p class="qv-price qv-price--promo">${formatARS(finalPrecio)}</p>
+        ${regular > finalPrecio ? `<span class="qv-price-old">${formatARS(regular)}</span>` : ""}
+        <span class="stock-pill stock-pill--flash">⚡ OFERTA${pct > 0 ? ` -${pct}%` : ""}</span>
+      </div>
+    `;
+  }
+  return `<p class="qv-price">${formatARS(finalPrecio)}</p>`;
+}
+
 function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = false) {
   const prod = state.productos.find((p) => p.id === productId);
   if (!prod) return;
 
-  const precio = calcularPrecioPublico(prod);
-
-  // Vista rápida especializada para Cargadores iPhone
   if (prod.categoria === "cargadores") {
     let cableElegido = CHARGER_CABLES[0];
     let plugElegido = CHARGER_PLUGS[0];
@@ -596,7 +819,7 @@ function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = f
               <p class="product-card__brand">${escapeHTML(prod.marca)} · CARGADORES IPHONE</p>
               <h2 class="qv-title">${escapeHTML(prod.nombre)}</h2>
             </div>
-            <p class="qv-price">${formatARS(precio)}</p>
+            ${renderPrecioModalHTML(prod)}
             ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
 
             <div>
@@ -657,7 +880,6 @@ function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = f
     return;
   }
 
-  // Vista rápida estándar para Vapes y AirPods
   const pedibles = prod.sabores.filter(saborEsPedible);
   let saborElegido = saborPreseleccionado || (pedibles[0] ? pedibles[0].nombre : "");
 
@@ -699,7 +921,7 @@ function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = f
           <p class="product-card__brand">${escapeHTML(prod.marca)} · ${escapeHTML(formatBadgeIzquierdo(prod))}</p>
           <h2 class="qv-title">${escapeHTML(prod.nombre)}</h2>
         </div>
-        <p class="qv-price">${formatARS(precio)}</p>
+        ${renderPrecioModalHTML(prod)}
         ${prod.nota ? `<p class="product-card__note">${escapeHTML(prod.nota)}</p>` : ""}
 
         <div>
@@ -776,6 +998,7 @@ function calcularRecomendaciones() {
 
       if (saboresMatch.length > 0) puntos += 40 + Math.min(saboresMatch.length * 2, 10);
       if (saboresDisp.some((s) => s.estado === "stock")) puntos += 8;
+      if (esOfertaRelampagoActiva(p)) puntos += 6;
 
       if (duracion === "compacto" && p.puffs <= 20000) puntos += 30;
       if (duracion === "medio" && p.puffs >= 25000 && p.puffs <= 40000) puntos += 30;
@@ -795,10 +1018,11 @@ function calcularRecomendaciones() {
     .map(({ prod, saborSugerido, estadoSabor }, i) => {
       const precio = calcularPrecioPublico(prod);
       const etiqueta = estadoSabor === "stock" ? "En stock" : "A pedido";
+      const ofertaTxt = esOfertaRelampagoActiva(prod) ? " · ⚡ OFERTA" : "";
       return `
         <div class="quiz-card">
           <div class="quiz-card__info">
-            <span class="contact-card__tag">#${i + 1} RECOMENDADO · ${escapeHTML(formatBadgeIzquierdo(prod))} · ${etiqueta}</span>
+            <span class="contact-card__tag">#${i + 1} RECOMENDADO · ${escapeHTML(formatBadgeIzquierdo(prod))} · ${etiqueta}${ofertaTxt}</span>
             <strong>${escapeHTML(prod.nombre)}</strong>
             <span class="quiz-card__meta">Sabor sugerido: ${escapeHTML(saborSugerido)}</span>
           </div>
@@ -846,14 +1070,10 @@ function describirCupon(cupon) {
 
 async function consultarCuponEnSupabase(codigoTexto) {
   const limpio = String(codigoTexto || "").trim().toUpperCase();
-  if (!limpio) {
-    return { valido: false, mensaje: "Ingresá un código de descuento." };
-  }
+  if (!limpio) return { valido: false, mensaje: "Ingresá un código de descuento." };
 
   const sb = getSupabaseClient();
-  if (!sb) {
-    return { valido: false, mensaje: "Conectá Supabase para validar códigos de descuento." };
-  }
+  if (!sb) return { valido: false, mensaje: "Conectá Supabase para validar códigos de descuento." };
 
   const { data, error } = await sb.rpc("validar_codigo_descuento", { p_codigo: limpio });
   if (error) {
@@ -1036,7 +1256,6 @@ function renderCarrito() {
   const totalUnidades = state.carrito.reduce((acc, item) => acc + item.cantidad, 0);
   els.cartBadge.textContent = totalUnidades;
 
-  // Render estado visual del cupón
   if (state.cuponAplicado) {
     els.couponInputRow.hidden = true;
     els.couponAppliedBox.hidden = false;
@@ -1065,14 +1284,21 @@ function renderCarrito() {
       const prod = state.productos.find((p) => p.id === item.id);
       if (!prod) return "";
       const saborObj = prod.sabores.find((s) => s.nombre === item.sabor);
+      const enOferta = esOfertaRelampagoActiva(prod);
+      const precioRegular = calcularPrecioRegular(prod);
       const precioUnitario = calcularPrecioPublico(prod);
       const subtotal = precioUnitario * item.cantidad;
+      const subtotalRegular = precioRegular * item.cantidad;
 
       const pillEstado = !saborObj || saborObj.estado === "agotado"
         ? `<span class="stock-pill stock-pill--agotado">Sin stock</span>`
         : saborObj.estado === "stock"
         ? `<span class="stock-pill stock-pill--stock">En stock</span>`
         : `<span class="stock-pill stock-pill--pedido">A pedido</span>`;
+
+      const pillOferta = enOferta
+        ? `<span class="stock-pill stock-pill--flash">⚡ Oferta</span>`
+        : "";
 
       const prefijoOpcion =
         prod.categoria === "cargadores"
@@ -1089,6 +1315,7 @@ function renderCarrito() {
               <div class="cart-item__flavor">
                 <span>${prefijoOpcion}${escapeHTML(item.sabor)}</span>
                 ${pillEstado}
+                ${pillOferta}
               </div>
             </div>
             <button type="button" class="cart-item__remove" data-remove-idx="${idx}" aria-label="Eliminar">&times;</button>
@@ -1099,7 +1326,10 @@ function renderCarrito() {
               <span>${item.cantidad}</span>
               <button type="button" data-qty-idx="${idx}" data-delta="1" aria-label="Sumar">+</button>
             </div>
-            <span class="cart-item__subtotal">${formatARS(subtotal)}</span>
+            <div style="text-align:right; line-height:1.15;">
+              ${enOferta && subtotalRegular > subtotal ? `<div class="price-old" style="font-size:0.74rem;">${formatARS(subtotalRegular)}</div>` : ""}
+              <span class="cart-item__subtotal" style="${enOferta ? "color:var(--warn);" : ""}">${formatARS(subtotal)}</span>
+            </div>
           </div>
         </div>
       `;
@@ -1136,15 +1366,65 @@ function toggleCarrito(abrir) {
   document.body.style.overflow = abrir ? "hidden" : "";
 }
 
-// Registra el pedido como PENDIENTE en Supabase (re-validando cupón) y abre WhatsApp
+// Re-valida precios/ofertas relámpago y cupón contra Supabase antes de confirmar pedido
 async function enviarPedidoWhatsApp() {
   if (state.carrito.length === 0 || state.enviandoPedido) return;
 
   state.enviandoPedido = true;
   els.sendWhatsAppBtn.disabled = true;
-  els.sendWhatsAppBtn.textContent = "Validando pedido...";
+  els.sendWhatsAppBtn.textContent = "Validando precios y ofertas...";
 
-  // Si hay un cupón aplicado, re-validarlo en vivo antes de confirmar
+  // 1. Re-validar precios y ofertas relámpago en vivo desde Supabase
+  if (supabaseEstaConfigurado()) {
+    const preciosPrevios = new Map();
+    for (const item of state.carrito) {
+      const prod = state.productos.find((p) => p.id === item.id);
+      if (prod) {
+        preciosPrevios.set(prod.id, {
+          precio: calcularPrecioPublico(prod),
+          oferta: esOfertaRelampagoActiva(prod)
+        });
+      }
+    }
+
+    const fresco = await getCatalogo();
+    if (fresco.origen === "supabase") {
+      state.productos = fresco.productos;
+      actualizarUIOfertas(false);
+
+      let cambioDetectado = false;
+      for (const item of state.carrito) {
+        const prodNuevo = state.productos.find((p) => p.id === item.id);
+        const prev = preciosPrevios.get(item.id);
+        if (!prodNuevo) {
+          cambioDetectado = true;
+          break;
+        }
+        if (
+          prev &&
+          (prev.precio !== calcularPrecioPublico(prodNuevo) ||
+            prev.oferta !== esOfertaRelampagoActiva(prodNuevo))
+        ) {
+          cambioDetectado = true;
+          break;
+        }
+      }
+
+      if (cambioDetectado) {
+        renderBrandFilters();
+        renderStats();
+        renderProductos();
+        renderCarrito();
+        mostrarToast("Una oferta o precio cambió. Revisá el total actualizado y confirmá de nuevo.");
+        state.enviandoPedido = false;
+        els.sendWhatsAppBtn.textContent = "Enviar pedido por WhatsApp";
+        els.sendWhatsAppBtn.disabled = state.carrito.length === 0;
+        return;
+      }
+    }
+  }
+
+  // 2. Re-validar cupón de descuento si hay uno aplicado
   if (state.cuponAplicado) {
     const check = await consultarCuponEnSupabase(state.cuponAplicado.codigo);
     if (!check.valido) {
@@ -1178,6 +1458,8 @@ async function enviarPedidoWhatsApp() {
     const prod = state.productos.find((p) => p.id === item.id);
     if (!prod) continue;
     const saborObj = prod.sabores.find((s) => s.nombre === item.sabor);
+    const enOferta = esOfertaRelampagoActiva(prod);
+    const precioRegular = calcularPrecioRegular(prod);
     const precioUnitario = calcularPrecioPublico(prod);
     const subtotal = precioUnitario * item.cantidad;
 
@@ -1191,13 +1473,16 @@ async function enviarPedidoWhatsApp() {
       sabor_nombre: item.sabor,
       cantidad: item.cantidad,
       precio_unitario_ars: Math.round(precioUnitario),
+      precio_regular_ars: Math.round(precioRegular),
       subtotal_ars: Math.round(subtotal),
-      tipo_stock: esAPedido ? "pedido" : "stock"
+      tipo_stock: esAPedido ? "pedido" : "stock",
+      es_oferta: enOferta
     });
 
     const tagEstado = esAPedido ? " [A pedido]" : " [En stock]";
+    const tagOferta = enOferta ? " ⚡OFERTA" : "";
     lineasProductos.push(
-      `• ${item.cantidad}x ${item.nombre} — *${item.sabor}*${tagEstado} (${formatARS(subtotal)})`
+      `• ${item.cantidad}x ${item.nombre} — *${item.sabor}*${tagEstado}${tagOferta} (${formatARS(subtotal)})`
     );
   }
 
@@ -1227,7 +1512,22 @@ async function enviarPedidoWhatsApp() {
       if (!error && data) {
         pedidoId = data;
       } else if (error) {
-        console.warn("No se pudo registrar el pedido en Supabase:", error.message);
+        console.warn("Error validando pedido en Supabase:", error.message);
+        if ((error.message || "").toLowerCase().includes("oferta relámpago") || (error.message || "").toLowerCase().includes("código de descuento")) {
+          if (waWindow && !waWindow.closed) waWindow.close();
+          const refreshed = await getCatalogo();
+          if (refreshed.origen === "supabase") {
+            state.productos = refreshed.productos;
+            actualizarUIOfertas(false);
+            renderProductos();
+            renderCarrito();
+          }
+          mostrarToast(error.message);
+          state.enviandoPedido = false;
+          els.sendWhatsAppBtn.textContent = "Enviar pedido por WhatsApp";
+          els.sendWhatsAppBtn.disabled = state.carrito.length === 0;
+          return;
+        }
       }
     } catch (err) {
       console.warn("Error registrando pedido en Supabase:", err);
@@ -1304,6 +1604,15 @@ function initRevealObserver() {
 }
 
 function initEvents() {
+  // Pop-up y banner de ofertas relámpago
+  els.flashModalViewBtn.addEventListener("click", irASeccionOfertas);
+  els.flashBannerBtn.addEventListener("click", irASeccionOfertas);
+  els.closeFlashModal.addEventListener("click", cerrarPopupOfertaRelampago);
+  els.flashModalLaterBtn.addEventListener("click", cerrarPopupOfertaRelampago);
+  els.flashSaleModalOverlay.addEventListener("click", (e) => {
+    if (e.target === els.flashSaleModalOverlay) cerrarPopupOfertaRelampago();
+  });
+
   // Categorías
   els.categoryTabs.addEventListener("click", (e) => {
     const tab = e.target.closest("[data-category]");
@@ -1381,7 +1690,6 @@ function initEvents() {
     renderProductos();
   });
 
-  // Cambio dinámico en los selectores de Cable / Enchufe de Cargadores iPhone
   els.productGrid.addEventListener("change", (e) => {
     const sel = e.target.closest("[data-charger-cable], [data-charger-plug]");
     if (!sel) return;
@@ -1408,7 +1716,6 @@ function initEvents() {
     }
   });
 
-  // Clicks en catálogo (Agregar / Vista rápida)
   els.productGrid.addEventListener("click", (e) => {
     const addBtn = e.target.closest("[data-add-id]");
     if (addBtn) {
@@ -1522,7 +1829,6 @@ function initEvents() {
     els.contactForm.reset();
   });
 
-  // Cupón de descuento
   els.applyCouponBtn.addEventListener("click", aplicarCuponDesdeInput);
   els.couponInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -1532,7 +1838,6 @@ function initEvents() {
   });
   els.removeCouponBtn.addEventListener("click", quitarCupon);
 
-  // Carrito
   els.cartItems.addEventListener("click", (e) => {
     const qtyBtn = e.target.closest("[data-qty-idx]");
     if (qtyBtn) {
@@ -1560,6 +1865,9 @@ function initEvents() {
       toggleCarrito(false);
       cerrarVistaRapida();
       toggleQuiz(false);
+      if (els.flashSaleModalOverlay.classList.contains("is-open")) {
+        cerrarPopupOfertaRelampago();
+      }
     }
   });
 }
@@ -1573,7 +1881,6 @@ async function init() {
   state.productos = resultado.productos;
   state.origenDatos = resultado.origen;
 
-  // Si había un cupón guardado en localStorage, verificar que siga activo en Supabase
   if (state.cuponAplicado && supabaseEstaConfigurado()) {
     const check = await consultarCuponEnSupabase(state.cuponAplicado.codigo);
     if (check.valido) {
@@ -1598,6 +1905,25 @@ async function init() {
   await obtenerDolarCripto();
   renderProductos();
   renderCarrito();
+  // Evaluar pop-up de ofertas relámpago una vez que los precios reales (y dólar) están listos
+  actualizarUIOfertas(true);
+
+  // Sincronización silenciosa con Supabase al volver a la pestaña (máx. cada 15s)
+  let ultimaSincronizacion = Date.now();
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible" || !supabaseEstaConfigurado()) return;
+    if (Date.now() - ultimaSincronizacion < 15000) return;
+    ultimaSincronizacion = Date.now();
+    const fresco = await getCatalogo();
+    if (fresco.origen === "supabase") {
+      state.productos = fresco.productos;
+      actualizarUIOfertas(false);
+      renderBrandFilters();
+      renderStats();
+      renderProductos();
+      renderCarrito();
+    }
+  });
 }
 
 init();

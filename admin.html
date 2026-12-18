@@ -87,6 +87,9 @@
           🧾 Pedidos <span class="tab-badge" id="tabPendingBadge" hidden>0</span>
         </button>
         <button type="button" class="tab" data-tab="stock">📦 Catálogo y Stock</button>
+        <button type="button" class="tab tab--flash" data-tab="ofertas">
+          ⚡ Ofertas Relámpago <span class="tab-badge tab-badge--flash" id="tabFlashBadge" hidden>0</span>
+        </button>
         <button type="button" class="tab" data-tab="descuentos">🏷️ Descuentos</button>
         <button type="button" class="tab" data-tab="pdf">📄 Importar PDF</button>
         <button type="button" class="tab" data-tab="nuevo">➕ Nuevo Producto</button>
@@ -111,6 +114,22 @@
 
       <!-- TAB 2: CATÁLOGO Y STOCK (VAPES, CARGADORES, AIRPODS) -->
       <section id="tab-stock" class="tab-panel" hidden>
+        <!-- Filtro independiente de disponibilidad: Stock Propio vs A Pedido -->
+        <div class="stock-type-bar">
+          <div class="order-filters" id="adminStockTypeFilters">
+            <button type="button" class="chip is-active" data-stock-type="all">
+              Todos (<span id="countAllType">0</span>)
+            </button>
+            <button type="button" class="chip chip--ok" data-stock-type="stock_propio">
+              ⚡ Stock Propio (<span id="countStockPropio">0</span>)
+            </button>
+            <button type="button" class="chip chip--warn" data-stock-type="a_pedido">
+              📦 A Pedido (<span id="countAPedido">0</span>)
+            </button>
+          </div>
+          <span class="muted" style="font-size:0.78rem;">Clasificación independiente del PDF del proveedor</span>
+        </div>
+
         <div class="toolbar">
           <input type="text" id="adminSearch" class="input" placeholder="Buscar producto, marca, sabor o variante..." />
           <select id="adminCategoryFilter" class="input select-auto">
@@ -127,6 +146,68 @@
 
         <div id="adminProductList" class="model-list">
           <p class="muted">Cargando productos desde Supabase...</p>
+        </div>
+      </section>
+
+      <!-- TAB 2B: GESTIÓN RÁPIDA DE OFERTAS RELÁMPAGO -->
+      <section id="tab-ofertas" class="tab-panel" hidden>
+        <div class="panel-card">
+          <div class="flash-admin-banner" id="flashAdminStatusBanner">
+            <div>
+              <h2 style="margin-bottom:4px;">⚡ Gestión rápida de Ofertas Relámpago</h2>
+              <p class="muted" id="flashAdminStatusText">Cargando estado de ofertas...</p>
+            </div>
+            <div class="flash-admin-global-actions">
+              <button type="button" class="btn btn--flash btn--sm" id="enableAllFlashBtn">
+                ⚡ Activar todas
+              </button>
+              <button type="button" class="btn btn--danger btn--sm" id="disableAllFlashBtn">
+                Apagar todas
+              </button>
+            </div>
+          </div>
+
+          <!-- Barra de herramientas masivas para preparar ofertas del día en segundos -->
+          <div class="flash-bulk-bar">
+            <div class="flash-bulk-bar__left">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="flashSelectAllVisible" />
+                <span>Seleccionar visibles (<strong id="flashSelectedCount">0</strong>)</span>
+              </label>
+            </div>
+
+            <div class="flash-bulk-bar__controls">
+              <div class="flash-pct-helper">
+                <input type="number" id="flashBulkPct" class="input" min="1" max="90" step="1" value="15" aria-label="Porcentaje de descuento rápido" />
+                <span class="muted">% OFF</span>
+                <button type="button" class="btn btn--ghost btn--sm" id="calcBulkFlashPricesBtn">Calcular precio</button>
+              </div>
+              <button type="button" class="btn btn--flash btn--sm" id="activateSelectedFlashBtn">⚡ Activar seleccionadas</button>
+              <button type="button" class="btn btn--ghost btn--sm" id="deactivateSelectedFlashBtn">Desactivar seleccionadas</button>
+            </div>
+          </div>
+
+          <!-- Filtros dentro de Ofertas Relámpago -->
+          <div class="toolbar" style="margin-bottom:4px;">
+            <input type="text" id="flashSearch" class="input" placeholder="Buscar modelo o marca..." />
+            <select id="flashCategoryFilter" class="input select-auto">
+              <option value="vapes" selected>💨 Solo Vapes</option>
+              <option value="all">Todas las categorías</option>
+              <option value="cargadores">🔌 Cargadores iPhone</option>
+              <option value="airpods">🎧 AirPods</option>
+            </select>
+            <select id="flashStateFilter" class="input select-auto">
+              <option value="all">Todos los estados</option>
+              <option value="active">⚡ Solo en oferta activa</option>
+              <option value="inactive">Sin oferta</option>
+              <option value="stock_propio">Solo Stock Propio</option>
+              <option value="a_pedido">Solo A Pedido</option>
+            </select>
+          </div>
+
+          <div id="flashProductsList" class="flash-list">
+            <p class="muted">Cargando productos...</p>
+          </div>
         </div>
       </section>
 
@@ -197,7 +278,7 @@
           <h2>Sincronizar vapes con el PDF diario del proveedor</h2>
           <p class="muted">
             Subí el PDF diario de vapes. El sistema reconstruye cada línea (incluso los títulos curvos y textos espaciados de Canva), valida que la lectura sea real y recién ahí te habilita guardar.
-            <strong>Tu stock propio, tus Cargadores iPhone y tus AirPods nunca se tocan.</strong>
+            <strong>Tu clasificación de Stock Propio / A Pedido, tus unidades físicas, tus Ofertas Relámpago, Cargadores y AirPods nunca se modifican.</strong>
           </p>
 
           <label class="dropzone" id="pdfDropzone" for="pdfFileInput">
@@ -254,6 +335,13 @@
                 <option value="vapes">💨 Vape</option>
                 <option value="cargadores">🔌 Cargador iPhone (Base + Cable)</option>
                 <option value="airpods">🎧 AirPods</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span>Disponibilidad inicial *</span>
+              <select id="npTipoDisponibilidad" class="input">
+                <option value="a_pedido">📦 A Pedido (proveedor)</option>
+                <option value="stock_propio">⚡ Stock Propio (disponible físicamente)</option>
               </select>
             </label>
             <label class="field-label">

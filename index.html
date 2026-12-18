@@ -123,8 +123,18 @@
   <section class="controls" id="catalogo">
     <div class="container controls__inner">
       <!-- Pestañas de Categoría -->
+      <!-- Aviso compacto de ofertas relámpago activas (oculto si no hay ofertas) -->
+      <div class="flash-banner" id="flashActiveBanner" hidden>
+        <div class="flash-banner__left">
+          <span class="flash-banner__pill">⚡ OFERTA RELÁMPAGO</span>
+          <span class="flash-banner__text" id="flashBannerText">Hay productos con precio promocional hoy.</span>
+        </div>
+        <button type="button" class="flash-banner__btn" id="flashBannerBtn">VER OFERTAS</button>
+      </div>
+
       <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="Categorías de productos">
         <button type="button" class="cat-tab is-active" data-category="all">Todos</button>
+        <button type="button" class="cat-tab cat-tab--flash" id="flashCategoryTab" data-category="ofertas" hidden>⚡ Ofertas</button>
         <button type="button" class="cat-tab" data-category="vapes">💨 Vapes</button>
         <button type="button" class="cat-tab" data-category="cargadores">🔌 Cargadores iPhone</button>
         <button type="button" class="cat-tab" data-category="airpods">🎧 AirPods</button>
@@ -440,6 +450,28 @@
         <p class="quiz-results__intro">Estos son los 3 mejores modelos disponibles para vos:</p>
         <div class="quiz-cards" id="quizCards"></div>
         <button type="button" class="btn-secondary btn-full" id="retryQuizBtn">Volver a elegir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Pop-up Oferta Relámpago (solo se muestra si hay ofertas activas) -->
+  <div class="modal-overlay modal-overlay--flash" id="flashSaleModalOverlay">
+    <div class="modal modal--flash" id="flashSaleModal" role="dialog" aria-modal="true" aria-labelledby="flashModalTitle" aria-hidden="true">
+      <button type="button" class="icon-btn modal__close modal--flash__close" id="closeFlashModal" aria-label="Cerrar oferta relámpago">&times;</button>
+
+      <div class="flash-modal__top">
+        <span class="flash-modal__eyebrow">PROMOCIÓN POR TIEMPO LIMITADO · HUMO CLUB CBA</span>
+        <h2 class="flash-modal__title" id="flashModalTitle">⚡ OFERTA RELÁMPAGO ⚡</h2>
+        <p class="flash-modal__desc" id="flashModalDesc">
+          Activamos precios promocionales en vapes seleccionados. Aprovechalos antes de que se agoten.
+        </p>
+      </div>
+
+      <div class="flash-modal__preview" id="flashModalPreview"></div>
+
+      <div class="flash-modal__actions">
+        <button type="button" class="btn-flash-cta" id="flashModalViewBtn">VER OFERTAS</button>
+        <button type="button" class="btn-flash-dismiss" id="flashModalLaterBtn">Seguir navegando</button>
       </div>
     </div>
   </div>

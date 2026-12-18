@@ -14,8 +14,15 @@ const adminState = {
   busqueda: "",
   categoria: "all",
   marca: "all",
+  filtroTipoStock: "all", // 'all' | 'stock_propio' | 'a_pedido'
   abiertos: new Set(),
-  pdfAnalisis: null
+  pdfAnalisis: null,
+  // Estado de pestaña Ofertas Relámpago
+  flashBusqueda: "",
+  flashCategoria: "vapes",
+  flashFiltroEstado: "all",
+  flashSeleccionados: new Set(),
+  flashDraftPrecios: {} // { [prodId]: number } para preservar precios editados antes de guardar
 };
 
 const el = {
@@ -35,14 +42,36 @@ const el = {
   kpiPedido: document.getElementById("kpiPedido"),
   kpiConfirmedSales: document.getElementById("kpiConfirmedSales"),
   tabPendingBadge: document.getElementById("tabPendingBadge"),
+  tabFlashBadge: document.getElementById("tabFlashBadge"),
+  // Pedidos
   orderStatusFilters: document.getElementById("orderStatusFilters"),
   refreshOrdersBtn: document.getElementById("refreshOrdersBtn"),
   ordersList: document.getElementById("ordersList"),
+  // Catálogo & Stock
+  adminStockTypeFilters: document.getElementById("adminStockTypeFilters"),
+  countAllType: document.getElementById("countAllType"),
+  countStockPropio: document.getElementById("countStockPropio"),
+  countAPedido: document.getElementById("countAPedido"),
   adminSearch: document.getElementById("adminSearch"),
   adminCategoryFilter: document.getElementById("adminCategoryFilter"),
   adminBrandFilter: document.getElementById("adminBrandFilter"),
   refreshBtn: document.getElementById("refreshBtn"),
   adminProductList: document.getElementById("adminProductList"),
+  // Ofertas Relámpago
+  flashAdminStatusBanner: document.getElementById("flashAdminStatusBanner"),
+  flashAdminStatusText: document.getElementById("flashAdminStatusText"),
+  enableAllFlashBtn: document.getElementById("enableAllFlashBtn"),
+  disableAllFlashBtn: document.getElementById("disableAllFlashBtn"),
+  flashSelectAllVisible: document.getElementById("flashSelectAllVisible"),
+  flashSelectedCount: document.getElementById("flashSelectedCount"),
+  flashBulkPct: document.getElementById("flashBulkPct"),
+  calcBulkFlashPricesBtn: document.getElementById("calcBulkFlashPricesBtn"),
+  activateSelectedFlashBtn: document.getElementById("activateSelectedFlashBtn"),
+  deactivateSelectedFlashBtn: document.getElementById("deactivateSelectedFlashBtn"),
+  flashSearch: document.getElementById("flashSearch"),
+  flashCategoryFilter: document.getElementById("flashCategoryFilter"),
+  flashStateFilter: document.getElementById("flashStateFilter"),
+  flashProductsList: document.getElementById("flashProductsList"),
   // Descuentos
   discountForm: document.getElementById("discountForm"),
   discountFormTitle: document.getElementById("discountFormTitle"),
@@ -74,6 +103,7 @@ const el = {
   // Nuevo producto
   newProductForm: document.getElementById("newProductForm"),
   npCategoria: document.getElementById("npCategoria"),
+  npTipoDisponibilidad: document.getElementById("npTipoDisponibilidad"),
   npPuffsGroup: document.getElementById("npPuffsGroup"),
   npPuffs: document.getElementById("npPuffs"),
   npSaboresLabel: document.getElementById("npSaboresLabel"),
@@ -131,6 +161,10 @@ function calcularPrecioPublicoAdmin(prod) {
   return Math.ceil(bruto / paso) * paso;
 }
 
+function tieneOfertaActivaAdmin(prod) {
+  return Boolean(prod.oferta_relampago_activa) && Number(prod.precio_oferta_ars || 0) > 0;
+}
+
 function normalizarTexto(str) {
   return String(str || "")
     .toLowerCase()
@@ -141,7 +175,6 @@ function normalizarTexto(str) {
     .trim();
 }
 
-// Compacta eliminando espacios/signos para tolerar títulos curvos y tracking amplio de Canva
 function compactarParaPDF(str) {
   return String(str || "")
     .toLowerCase()
@@ -242,13 +275,15 @@ el.logoutBtn.addEventListener("click", async () => {
 });
 
 // =========================================================
-// KPIS GLOBALES
+// KPIS GLOBALES + BADGES DE PESTAÑAS
 // =========================================================
 function renderKPIs() {
   let stock = 0;
   let pedido = 0;
+  let ofertasActivas = 0;
 
   for (const p of adminState.productos) {
+    if (tieneOfertaActivaAdmin(p) && p.activo) ofertasActivas++;
     for (const s of p.sabores) {
       if (s.stock_propio > 0) stock++;
       else if (s.disponible_proveedor) pedido++;
@@ -267,6 +302,9 @@ function renderKPIs() {
 
   el.tabPendingBadge.textContent = pendientes;
   el.tabPendingBadge.hidden = pendientes === 0;
+
+  el.tabFlashBadge.textContent = ofertasActivas;
+  el.tabFlashBadge.hidden = ofertasActivas === 0;
 }
 
 // =========================================================
@@ -284,7 +322,7 @@ async function cargarPedidosAdmin() {
       el.ordersList.innerHTML = `
         <div class="empty-box">
           Todavía no ejecutaste el SQL de pedidos en Supabase.<br />
-          Corré <code>supabase_v2_actualizacion.sql</code> y tocá "Actualizar pedidos".
+          Corré los scripts SQL y tocá "Actualizar pedidos".
         </div>
       `;
     } else {
@@ -349,6 +387,9 @@ function renderPedidos() {
             it.tipo_stock === "pedido"
               ? `<span class="pill pill--pedido">A pedido</span>`
               : `<span class="pill pill--stock">Stock</span>`;
+          const pillOferta = it.es_oferta_relampago
+            ? `<span class="pill pill--flash">⚡ OFERTA</span>`
+            : "";
 
           return `
             <div class="order-item">
@@ -356,6 +397,7 @@ function renderPedidos() {
                 <span class="order-item__qty">${it.cantidad}x</span>
                 <span><strong>${escapeHTML(it.producto_nombre)}</strong> — ${escapeHTML(it.sabor_nombre)}</span>
                 ${pillTipo}
+                ${pillOferta}
                 ${stockHint}
               </div>
               <span class="order-item__sub">${formatARS(it.subtotal_ars)}</span>
@@ -493,7 +535,7 @@ el.ordersList.addEventListener("click", async (e) => {
 });
 
 // =========================================================
-// TAB 2: CATÁLOGO Y STOCK (VAPES, CARGADORES, AIRPODS)
+// TAB 2: CATÁLOGO Y STOCK (CON FILTRO STOCK PROPIO vs A PEDIDO)
 // =========================================================
 async function cargarProductosAdmin() {
   const { data, error } = await sb
@@ -507,15 +549,29 @@ async function cargarProductosAdmin() {
     return;
   }
 
-  adminState.productos = (data || []).map((p) => ({
-    ...p,
-    categoria: p.categoria || "vapes",
-    sabores: (p.sabores || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
-  }));
+  adminState.productos = (data || []).map((p) => {
+    const sabores = (p.sabores || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    const tipoDisp =
+      p.tipo_disponibilidad === "stock_propio" || p.tipo_disponibilidad === "a_pedido"
+        ? p.tipo_disponibilidad
+        : sabores.some((s) => s.stock_propio > 0)
+        ? "stock_propio"
+        : "a_pedido";
+    return {
+      ...p,
+      categoria: p.categoria || "vapes",
+      tipo_disponibilidad: tipoDisp,
+      oferta_relampago_activa: Boolean(p.oferta_relampago_activa),
+      precio_oferta_ars: p.precio_oferta_ars ? Number(p.precio_oferta_ars) : null,
+      sabores
+    };
+  });
 
   poblarFiltroMarcas();
   renderKPIs();
+  renderContadoresTipoStock();
   renderListaProductos();
+  renderPanelOfertas();
 }
 
 function poblarFiltroMarcas() {
@@ -524,6 +580,21 @@ function poblarFiltroMarcas() {
   el.adminBrandFilter.innerHTML =
     `<option value="all">Todas las marcas</option>` +
     marcas.map((m) => `<option value="${escapeHTML(m)}" ${m === actual ? "selected" : ""}>${escapeHTML(m)}</option>`).join("");
+}
+
+function renderContadoresTipoStock() {
+  const enCategoria =
+    adminState.categoria === "all"
+      ? adminState.productos
+      : adminState.productos.filter((p) => p.categoria === adminState.categoria);
+
+  const total = enCategoria.length;
+  const propios = enCategoria.filter((p) => p.tipo_disponibilidad === "stock_propio").length;
+  const aPedido = enCategoria.filter((p) => p.tipo_disponibilidad === "a_pedido").length;
+
+  el.countAllType.textContent = total;
+  el.countStockPropio.textContent = propios;
+  el.countAPedido.textContent = aPedido;
 }
 
 function pillEstadoHTML(s) {
@@ -538,6 +609,7 @@ function renderListaProductos() {
   const filtrados = adminState.productos.filter((p) => {
     if (adminState.categoria !== "all" && p.categoria !== adminState.categoria) return false;
     if (adminState.marca !== "all" && p.marca !== adminState.marca) return false;
+    if (adminState.filtroTipoStock !== "all" && p.tipo_disponibilidad !== adminState.filtroTipoStock) return false;
     if (!q) return true;
     return (
       normalizarTexto(p.nombre).includes(q) ||
@@ -548,7 +620,7 @@ function renderListaProductos() {
   });
 
   if (filtrados.length === 0) {
-    el.adminProductList.innerHTML = `<p class="muted">No hay productos que coincidan con la búsqueda.</p>`;
+    el.adminProductList.innerHTML = `<div class="empty-box">No hay productos en esta vista con los filtros actuales.</div>`;
     return;
   }
 
@@ -559,6 +631,8 @@ function renderListaProductos() {
       const enProv = p.sabores.filter((s) => s.disponible_proveedor).length;
       const precioARS = formatARS(calcularPrecioPublicoAdmin(p));
       const usaPrecioFijo = p.precio_ars_fijo && Number(p.precio_ars_fijo) > 0;
+      const enOferta = tieneOfertaActivaAdmin(p);
+      const esStockPropio = p.tipo_disponibilidad === "stock_propio";
 
       const filasSabores = p.sabores
         .map((s) => {
@@ -597,15 +671,26 @@ function renderListaProductos() {
                 <div class="model-card__name">
                   ${escapeHTML(p.nombre)}
                   <span class="cat-badge">${escapeHTML(labelCategoria(p.categoria))}</span>
+                  ${enOferta ? `<span class="pill pill--flash">⚡ OFERTA ${formatARS(p.precio_oferta_ars)}</span>` : ""}
                   ${p.activo ? "" : "<span class='pill pill--danger'>OCULTO</span>"}
                 </div>
                 <div class="model-card__meta">
-                  ${escapeHTML(p.marca)}${detallePuffs} · Público: <strong>${precioARS}</strong> ${usaPrecioFijo ? "(fijo ARS)" : "(USD +30%)"} · Stock: ${enStock} · Prov: ${enProv}/${p.sabores.length}
+                  ${escapeHTML(p.marca)}${detallePuffs} · Público: <strong>${precioARS}</strong> ${usaPrecioFijo ? "(fijo ARS)" : "(USD +30%)"} · Sabores en mano: ${enStock} · Prov: ${enProv}/${p.sabores.length}
                 </div>
               </div>
             </div>
 
             <div class="model-card__controls" onclick="event.stopPropagation()">
+              <!-- Selector rápido Stock Propio / A Pedido (independiente del PDF) -->
+              <div class="disp-toggle" title="Clasificación manual del modelo (no se modifica al subir el PDF)">
+                <button type="button" class="disp-toggle__btn ${esStockPropio ? "is-stock" : ""}" data-set-disp="${escapeHTML(p.id)}" data-disp-val="stock_propio">
+                  ⚡ Stock Propio
+                </button>
+                <button type="button" class="disp-toggle__btn ${!esStockPropio ? "is-pedido" : ""}" data-set-disp="${escapeHTML(p.id)}" data-disp-val="a_pedido">
+                  📦 A Pedido
+                </button>
+              </div>
+
               ${
                 p.categoria === "vapes"
                   ? `<div class="price-editor">
@@ -626,7 +711,6 @@ function renderListaProductos() {
           </div>
 
           <div class="model-card__body" ${abierto ? "" : "hidden"}>
-            <!-- Edición rápida de foto y precio alternativo -->
             <div class="product-edit-bar">
               <label class="field-label">
                 <span>Foto (ruta local img/productos/... o URL https://...)</span>
@@ -660,7 +744,50 @@ function renderListaProductos() {
     .join("");
 }
 
+// Filtro Stock Propio / A Pedido / Todos en Catálogo
+el.adminStockTypeFilters.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-stock-type]");
+  if (!btn) return;
+  el.adminStockTypeFilters.querySelectorAll(".chip").forEach((c) => c.classList.remove("is-active"));
+  btn.classList.add("is-active");
+  adminState.filtroTipoStock = btn.dataset.stockType;
+  renderListaProductos();
+});
+
 el.adminProductList.addEventListener("click", async (e) => {
+  // Cambiar clasificación Stock Propio vs A Pedido en 1 clic
+  const dispBtn = e.target.closest("[data-set-disp]");
+  if (dispBtn) {
+    const prodId = dispBtn.dataset.setDisp;
+    const nuevoTipo = dispBtn.dataset.dispVal;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod || prod.tipo_disponibilidad === nuevoTipo) return;
+
+    const { error } = await sb
+      .from("productos")
+      .update({ tipo_disponibilidad: nuevoTipo })
+      .eq("id", prodId);
+
+    if (error) {
+      return toast(
+        error.message.includes("column")
+          ? "Ejecutá primero supabase_v3_ofertas_stock.sql en Supabase"
+          : "Error guardando clasificación: " + error.message
+      );
+    }
+
+    prod.tipo_disponibilidad = nuevoTipo;
+    renderContadoresTipoStock();
+    renderListaProductos();
+    renderPanelOfertas();
+    toast(
+      nuevoTipo === "stock_propio"
+        ? `${prod.nombre} marcado como STOCK PROPIO`
+        : `${prod.nombre} marcado como A PEDIDO`
+    );
+    return;
+  }
+
   const toggleModel = e.target.closest("[data-toggle-model]");
   if (toggleModel) {
     const id = toggleModel.dataset.toggleModel;
@@ -670,7 +797,6 @@ el.adminProductList.addEventListener("click", async (e) => {
     return;
   }
 
-  // Guardar costo USD
   const saveCostBtn = e.target.closest("[data-save-cost]");
   if (saveCostBtn) {
     const prodId = saveCostBtn.dataset.saveCost;
@@ -683,10 +809,10 @@ el.adminProductList.addEventListener("click", async (e) => {
     if (prod) prod.costo_usd = nuevoCosto;
     toast("Costo USD actualizado");
     renderListaProductos();
+    renderPanelOfertas();
     return;
   }
 
-  // Guardar precio fijo ARS (para cargadores y AirPods)
   const saveArsBtn = e.target.closest("[data-save-ars]");
   if (saveArsBtn) {
     const prodId = saveArsBtn.dataset.saveArs;
@@ -699,10 +825,10 @@ el.adminProductList.addEventListener("click", async (e) => {
     if (prod) prod.precio_ars_fijo = nuevoArs;
     toast(`Precio actualizado a ${formatARS(nuevoArs)}`);
     renderListaProductos();
+    renderPanelOfertas();
     return;
   }
 
-  // Guardar foto y precio alternativo
   const saveMetaBtn = e.target.closest("[data-save-meta]");
   if (saveMetaBtn) {
     const prodId = saveMetaBtn.dataset.saveMeta;
@@ -724,6 +850,7 @@ el.adminProductList.addEventListener("click", async (e) => {
     Object.assign(prod, payload);
     toast("Datos del producto actualizados");
     renderListaProductos();
+    renderPanelOfertas();
     return;
   }
 
@@ -739,6 +866,7 @@ el.adminProductList.addEventListener("click", async (e) => {
     toast(nuevoEstado ? "Producto visible en la tienda" : "Producto ocultado de la tienda");
     renderKPIs();
     renderListaProductos();
+    renderPanelOfertas();
     return;
   }
 
@@ -846,6 +974,7 @@ el.adminSearch.addEventListener("input", (e) => {
 });
 el.adminCategoryFilter.addEventListener("change", (e) => {
   adminState.categoria = e.target.value;
+  renderContadoresTipoStock();
   renderListaProductos();
 });
 el.adminBrandFilter.addEventListener("change", (e) => {
@@ -855,6 +984,414 @@ el.adminBrandFilter.addEventListener("change", (e) => {
 el.refreshBtn.addEventListener("click", async () => {
   await cargarProductosAdmin();
   toast("Catálogo sincronizado");
+});
+
+// =========================================================
+// TAB 2B: GESTIÓN RÁPIDA DE OFERTAS RELÁMPAGO
+// =========================================================
+function obtenerProductosFiltradosOfertas() {
+  const q = normalizarTexto(adminState.flashBusqueda);
+  return adminState.productos.filter((p) => {
+    if (adminState.flashCategoria !== "all" && p.categoria !== adminState.flashCategoria) return false;
+    const activa = tieneOfertaActivaAdmin(p);
+    if (adminState.flashFiltroEstado === "active" && !activa) return false;
+    if (adminState.flashFiltroEstado === "inactive" && activa) return false;
+    if (adminState.flashFiltroEstado === "stock_propio" && p.tipo_disponibilidad !== "stock_propio") return false;
+    if (adminState.flashFiltroEstado === "a_pedido" && p.tipo_disponibilidad !== "a_pedido") return false;
+    if (!q) return true;
+    return normalizarTexto(p.nombre).includes(q) || normalizarTexto(p.marca).includes(q);
+  });
+}
+
+function sugerirPrecioOferta(prod, pct) {
+  const regular = calcularPrecioPublicoAdmin(prod);
+  const pctNum = Math.min(90, Math.max(1, Number(pct) || 15));
+  const raw = regular * (1 - pctNum / 100);
+  // Redondeo prolijo al $500 hacia abajo (mínimo $500)
+  return Math.max(500, Math.floor(raw / 500) * 500);
+}
+
+function renderPanelOfertas() {
+  const activasGlobal = adminState.productos.filter((p) => tieneOfertaActivaAdmin(p) && p.activo);
+  const hayActivas = activasGlobal.length > 0;
+
+  el.flashAdminStatusBanner.classList.toggle("is-live", hayActivas);
+  el.flashAdminStatusText.innerHTML = hayActivas
+    ? `<strong>${activasGlobal.length} ${activasGlobal.length === 1 ? "oferta activa" : "ofertas activas"}</strong> · El pop-up <strong>⚡ OFERTA RELÁMPAGO ⚡</strong> está <strong>VISIBLE</strong> al entrar a la tienda.`
+    : `No hay ninguna oferta relámpago activa · El pop-up está <strong>OCULTO</strong> y la tienda funciona normal.`;
+  el.disableAllFlashBtn.disabled = !hayActivas;
+
+  const lista = obtenerProductosFiltradosOfertas();
+  // Sincronizar contador de seleccionados
+  const idsVisibles = new Set(lista.map((p) => p.id));
+  const seleccionadosVisibles = [...adminState.flashSeleccionados].filter((id) => idsVisibles.has(id));
+  el.flashSelectedCount.textContent = adminState.flashSeleccionados.size;
+  el.flashSelectAllVisible.checked = lista.length > 0 && seleccionadosVisibles.length === lista.length;
+
+  if (lista.length === 0) {
+    el.flashProductsList.innerHTML = `<div class="empty-box">No hay productos que coincidan con este filtro.</div>`;
+    return;
+  }
+
+  el.flashProductsList.innerHTML = lista
+    .map((p) => {
+      const regular = calcularPrecioPublicoAdmin(p);
+      const activa = tieneOfertaActivaAdmin(p);
+      const draftVal =
+        adminState.flashDraftPrecios[p.id] !== undefined
+          ? adminState.flashDraftPrecios[p.id]
+          : p.precio_oferta_ars || "";
+      const numVal = Number(draftVal || 0);
+      const pct = numVal > 0 && regular > numVal ? Math.round(((regular - numVal) / regular) * 100) : 0;
+      const checked = adminState.flashSeleccionados.has(p.id) ? "checked" : "";
+      const dispPill =
+        p.tipo_disponibilidad === "stock_propio"
+          ? `<span class="pill pill--stock">Stock Propio</span>`
+          : `<span class="pill pill--pedido">A Pedido</span>`;
+
+      return `
+        <div class="flash-row ${activa ? "flash-row--active" : ""}" data-flash-prod="${escapeHTML(p.id)}">
+          <input type="checkbox" class="flash-row__check" data-flash-check="${escapeHTML(p.id)}" ${checked} aria-label="Seleccionar ${escapeHTML(p.nombre)}" />
+
+          <div class="flash-row__info">
+            <img src="${escapeHTML(p.imagen || "")}" alt="" class="model-card__thumb" onerror="this.style.visibility='hidden'" />
+            <div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <strong>${escapeHTML(p.nombre)}</strong>
+                ${dispPill}
+                ${activa ? `<span class="pill pill--flash">⚡ EN OFERTA</span>` : ""}
+              </div>
+              <div class="model-card__meta">${escapeHTML(p.marca)} · ${escapeHTML(labelCategoria(p.categoria))}</div>
+            </div>
+          </div>
+
+          <div class="flash-row__prices">
+            <span class="flash-row__regular">Normal: <strong>${formatARS(regular)}</strong></span>
+            <div class="flash-row__input-wrap">
+              <span class="muted">$</span>
+              <input
+                type="number"
+                class="input"
+                min="100"
+                step="100"
+                placeholder="${sugerirPrecioOferta(p, el.flashBulkPct.value)}"
+                value="${draftVal}"
+                data-flash-price-input="${escapeHTML(p.id)}"
+              />
+            </div>
+            <span class="flash-row__pct" data-flash-pct="${escapeHTML(p.id)}">${pct > 0 ? `-${pct}%` : ""}</span>
+          </div>
+
+          <div class="flash-row__actions">
+            <button type="button" class="toggle-pill ${activa ? "is-on" : ""}" data-flash-toggle="${escapeHTML(p.id)}">
+              ${activa ? "⚡ ACTIVA" : "OFF"}
+            </button>
+            <button type="button" class="btn btn--ghost btn--sm" data-flash-save="${escapeHTML(p.id)}" title="Guardar precio de oferta">
+              Guardar
+            </button>
+            ${
+              activa || p.precio_oferta_ars
+                ? `<button type="button" class="del-btn" data-flash-clear="${escapeHTML(p.id)}" title="Eliminar oferta">&times;</button>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function guardarOfertaProducto(prodId, activar, precioForzado = null) {
+  const prod = adminState.productos.find((p) => p.id === prodId);
+  if (!prod) return false;
+
+  const inputEl = el.flashProductsList.querySelector(`[data-flash-price-input="${prodId}"]`);
+  const precioRaw =
+    precioForzado !== null
+      ? precioForzado
+      : inputEl && inputEl.value.trim() !== ""
+      ? Number(inputEl.value)
+      : adminState.flashDraftPrecios[prodId] || prod.precio_oferta_ars;
+
+  let precioFinal = Number(precioRaw || 0);
+
+  if (activar && (isNaN(precioFinal) || precioFinal <= 0)) {
+    // Si activa sin escribir precio, sugerir con el % de la barra superior y pedir confirmación visual
+    precioFinal = sugerirPrecioOferta(prod, el.flashBulkPct.value);
+  }
+
+  if (activar && precioFinal <= 0) {
+    toast("Ingresá un precio de oferta válido en $ ARS");
+    return false;
+  }
+
+  const payload = {
+    oferta_relampago_activa: Boolean(activar),
+    precio_oferta_ars: precioFinal > 0 ? Math.round(precioFinal) : null,
+    oferta_updated_at: new Date().toISOString()
+  };
+
+  const { error } = await sb.from("productos").update(payload).eq("id", prodId);
+  if (error) {
+    toast(
+      error.message.includes("column")
+        ? "Ejecutá primero supabase_v3_ofertas_stock.sql en Supabase"
+        : "Error guardando oferta: " + error.message
+    );
+    return false;
+  }
+
+  prod.oferta_relampago_activa = payload.oferta_relampago_activa;
+  prod.precio_oferta_ars = payload.precio_oferta_ars;
+  delete adminState.flashDraftPrecios[prodId];
+  return true;
+}
+
+el.flashSearch.addEventListener("input", (e) => {
+  adminState.flashBusqueda = e.target.value;
+  renderPanelOfertas();
+});
+el.flashCategoryFilter.addEventListener("change", (e) => {
+  adminState.flashCategoria = e.target.value;
+  renderPanelOfertas();
+});
+el.flashStateFilter.addEventListener("change", (e) => {
+  adminState.flashFiltroEstado = e.target.value;
+  renderPanelOfertas();
+});
+
+el.flashSelectAllVisible.addEventListener("change", (e) => {
+  const lista = obtenerProductosFiltradosOfertas();
+  if (e.target.checked) {
+    lista.forEach((p) => adminState.flashSeleccionados.add(p.id));
+  } else {
+    lista.forEach((p) => adminState.flashSeleccionados.delete(p.id));
+  }
+  renderPanelOfertas();
+});
+
+el.calcBulkFlashPricesBtn.addEventListener("click", () => {
+  if (adminState.flashSeleccionados.size === 0) {
+    return toast("Tildá al menos un producto primero");
+  }
+  const pct = Number(el.flashBulkPct.value);
+  if (isNaN(pct) || pct < 1 || pct > 90) {
+    return toast("Ingresá un porcentaje entre 1% y 90%");
+  }
+  for (const id of adminState.flashSeleccionados) {
+    const prod = adminState.productos.find((p) => p.id === id);
+    if (prod) {
+      adminState.flashDraftPrecios[id] = sugerirPrecioOferta(prod, pct);
+    }
+  }
+  renderPanelOfertas();
+  toast(`Precios calculados (-${pct}%) para ${adminState.flashSeleccionados.size} producto(s). Tocá "Activar seleccionadas" para publicar.`);
+});
+
+el.activateSelectedFlashBtn.addEventListener("click", async () => {
+  const ids = [...adminState.flashSeleccionados];
+  if (ids.length === 0) return toast("Seleccioná al menos un producto para activar");
+
+  el.activateSelectedFlashBtn.disabled = true;
+  el.activateSelectedFlashBtn.textContent = "Activando...";
+
+  let exitos = 0;
+  for (const id of ids) {
+    const ok = await guardarOfertaProducto(id, true);
+    if (ok) exitos++;
+  }
+
+  el.activateSelectedFlashBtn.disabled = false;
+  el.activateSelectedFlashBtn.textContent = "⚡ Activar seleccionadas";
+  adminState.flashSeleccionados.clear();
+  renderKPIs();
+  renderListaProductos();
+  renderPanelOfertas();
+  toast(`⚡ ${exitos} oferta(s) relámpago activada(s) en la tienda`);
+});
+
+el.deactivateSelectedFlashBtn.addEventListener("click", async () => {
+  const ids = [...adminState.flashSeleccionados];
+  if (ids.length === 0) return toast("Seleccioná al menos un producto");
+
+  const { error } = await sb
+    .from("productos")
+    .update({ oferta_relampago_activa: false, oferta_updated_at: new Date().toISOString() })
+    .in("id", ids);
+
+  if (error) return toast("Error desactivando: " + error.message);
+
+  for (const id of ids) {
+    const prod = adminState.productos.find((p) => p.id === id);
+    if (prod) prod.oferta_relampago_activa = false;
+  }
+  adminState.flashSeleccionados.clear();
+  renderKPIs();
+  renderListaProductos();
+  renderPanelOfertas();
+  toast(`${ids.length} oferta(s) desactivada(s)`);
+});
+
+el.enableAllFlashBtn.addEventListener("click", async () => {
+  const conPrecioPreparado = adminState.productos.filter(
+    (p) =>
+      p.activo &&
+      !tieneOfertaActivaAdmin(p) &&
+      (Number(p.precio_oferta_ars || 0) > 0 || Number(adminState.flashDraftPrecios[p.id] || 0) > 0)
+  );
+
+  let objetivos = conPrecioPreparado;
+  const pct = Math.min(90, Math.max(1, Number(el.flashBulkPct.value) || 15));
+
+  if (objetivos.length > 0) {
+    if (!confirm(`¿Activar las ${objetivos.length} ofertas que ya tienen precio promocional cargado?`)) return;
+  } else {
+    const visiblesInactivos = obtenerProductosFiltradosOfertas().filter(
+      (p) => p.activo && !tieneOfertaActivaAdmin(p)
+    );
+    if (visiblesInactivos.length === 0) {
+      return toast("Todos los productos visibles ya están en oferta activa");
+    }
+    if (
+      !confirm(
+        `¿Activar oferta relámpago con -${pct}% OFF en los ${visiblesInactivos.length} productos visibles?`
+      )
+    ) {
+      return;
+    }
+    objetivos = visiblesInactivos;
+  }
+
+  el.enableAllFlashBtn.disabled = true;
+  el.enableAllFlashBtn.textContent = "Activando...";
+
+  let exitos = 0;
+  for (const p of objetivos) {
+    const precio =
+      Number(adminState.flashDraftPrecios[p.id] || 0) > 0
+        ? Number(adminState.flashDraftPrecios[p.id])
+        : Number(p.precio_oferta_ars || 0) > 0
+        ? Number(p.precio_oferta_ars)
+        : sugerirPrecioOferta(p, pct);
+    const ok = await guardarOfertaProducto(p.id, true, precio);
+    if (ok) exitos++;
+  }
+
+  el.enableAllFlashBtn.disabled = false;
+  el.enableAllFlashBtn.textContent = "⚡ Activar todas";
+  renderKPIs();
+  renderListaProductos();
+  renderPanelOfertas();
+  toast(`⚡ ${exitos} oferta(s) relámpago activada(s)`);
+});
+
+el.disableAllFlashBtn.addEventListener("click", async () => {
+  if (!confirm("¿Desactivar TODAS las ofertas relámpago activas? El pop-up dejará de aparecer en la tienda.")) return;
+
+  const { error } = await sb
+    .from("productos")
+    .update({ oferta_relampago_activa: false, oferta_updated_at: new Date().toISOString() })
+    .eq("oferta_relampago_activa", true);
+
+  if (error) return toast("Error apagando ofertas: " + error.message);
+
+  adminState.productos.forEach((p) => (p.oferta_relampago_activa = false));
+  renderKPIs();
+  renderListaProductos();
+  renderPanelOfertas();
+  toast("Todas las ofertas relámpago fueron desactivadas");
+});
+
+el.flashProductsList.addEventListener("input", (e) => {
+  const inp = e.target.closest("[data-flash-price-input]");
+  if (!inp) return;
+  const prodId = inp.dataset.flashPriceInput;
+  const val = Number(inp.value || 0);
+  adminState.flashDraftPrecios[prodId] = inp.value;
+
+  const prod = adminState.productos.find((p) => p.id === prodId);
+  const pctEl = el.flashProductsList.querySelector(`[data-flash-pct="${prodId}"]`);
+  if (prod && pctEl) {
+    const regular = calcularPrecioPublicoAdmin(prod);
+    const pct = val > 0 && regular > val ? Math.round(((regular - val) / regular) * 100) : 0;
+    pctEl.textContent = pct > 0 ? `-${pct}%` : "";
+  }
+});
+
+el.flashProductsList.addEventListener("change", (e) => {
+  const chk = e.target.closest("[data-flash-check]");
+  if (!chk) return;
+  const prodId = chk.dataset.flashCheck;
+  if (chk.checked) adminState.flashSeleccionados.add(prodId);
+  else adminState.flashSeleccionados.delete(prodId);
+  el.flashSelectedCount.textContent = adminState.flashSeleccionados.size;
+});
+
+el.flashProductsList.addEventListener("click", async (e) => {
+  const toggleBtn = e.target.closest("[data-flash-toggle]");
+  if (toggleBtn) {
+    const prodId = toggleBtn.dataset.flashToggle;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+    const nuevoEstado = !tieneOfertaActivaAdmin(prod);
+    const ok = await guardarOfertaProducto(prodId, nuevoEstado);
+    if (ok) {
+      renderKPIs();
+      renderListaProductos();
+      renderPanelOfertas();
+      toast(
+        nuevoEstado
+          ? `⚡ Oferta activada: ${prod.nombre} a ${formatARS(prod.precio_oferta_ars)}`
+          : `Oferta desactivada: ${prod.nombre}`
+      );
+    }
+    return;
+  }
+
+  const saveBtn = e.target.closest("[data-flash-save]");
+  if (saveBtn) {
+    const prodId = saveBtn.dataset.flashSave;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+    const inputEl = el.flashProductsList.querySelector(`[data-flash-price-input="${prodId}"]`);
+    const precio = Number(inputEl?.value || 0);
+    if (isNaN(precio) || precio <= 0) return toast("Escribí un precio de oferta en $ ARS");
+
+    const ok = await guardarOfertaProducto(prodId, prod.oferta_relampago_activa, precio);
+    if (ok) {
+      renderKPIs();
+      renderListaProductos();
+      renderPanelOfertas();
+      toast(`Precio de oferta guardado: ${formatARS(precio)}`);
+    }
+    return;
+  }
+
+  const clearBtn = e.target.closest("[data-flash-clear]");
+  if (clearBtn) {
+    const prodId = clearBtn.dataset.flashClear;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    const { error } = await sb
+      .from("productos")
+      .update({
+        oferta_relampago_activa: false,
+        precio_oferta_ars: null,
+        oferta_updated_at: new Date().toISOString()
+      })
+      .eq("id", prodId);
+
+    if (error) return toast("Error eliminando oferta: " + error.message);
+
+    prod.oferta_relampago_activa = false;
+    prod.precio_oferta_ars = null;
+    delete adminState.flashDraftPrecios[prodId];
+    renderKPIs();
+    renderListaProductos();
+    renderPanelOfertas();
+    toast(`Oferta eliminada de ${prod.nombre}`);
+  }
 });
 
 // =========================================================
@@ -1063,7 +1600,9 @@ el.discountsList.addEventListener("click", async (e) => {
 });
 
 // =========================================================
-// TAB 4: IMPORTADOR DE PDF DEL PROVEEDOR (CORREGIDO + ANTI-BORRADO)
+// TAB 4: IMPORTADOR DE PDF DEL PROVEEDOR
+// GARANTÍA: NUNCA modifica tipo_disponibilidad, stock_propio,
+// oferta_relampago_activa ni precio_oferta_ars.
 // =========================================================
 const MODEL_ALIASES_COMPACT = {
   "elfbar-40k-sweet-king": ["sweetking"],
@@ -1108,19 +1647,11 @@ async function abrirDocumentoPDF(buffer) {
   try {
     return await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
   } catch (workerErr) {
-    // Fallback sin worker (útil si el navegador bloquea el worker CDN o al abrir desde file://)
     console.warn("Reintentando lectura de PDF sin worker:", workerErr);
     return await pdfjsLib.getDocument({ data: buffer.slice(0), disableWorker: true }).promise;
   }
 }
 
-/**
- * Extrae cada página en dos formas:
- * 1) streamCompact: orden del stream PDF sin espacios (mantiene intactos los títulos curvos de Canva)
- * 2) lineCompacts + price5: agrupa ítems horizontales por coordenada Y (±4pt) y ordena por X,
- *    eliminando los espacios internos de Canva y evitando falsos positivos entre sabores similares
- *    (ej: WATERMELON vs STRAWBERRY WATERMELON) y errores de concatenación de precios.
- */
 async function extraerPaginasPDF(file) {
   const buffer = await file.arrayBuffer();
   const pdf = await abrirDocumentoPDF(buffer);
@@ -1132,12 +1663,10 @@ async function extraerPaginasPDF(file) {
     const content = await page.getTextContent();
     const rawItems = (content.items || []).filter((it) => it.str && it.str.trim());
 
-    // 1. Texto en orden de stream (para detectar el modelo aunque el título sea curvo)
     const streamRaw = rawItems.map((it) => it.str).join("");
     totalCaracteres += streamRaw.replace(/\s+/g, "").length;
     const streamCompact = compactarParaPDF(streamRaw);
 
-    // 2. Reconstruir líneas horizontales agrupando por coordenada Y (transform[5])
     const sortedItems = rawItems
       .map((it) => ({
         str: it.str,
@@ -1167,7 +1696,6 @@ async function extraerPaginasPDF(file) {
       const rawLine = grp.items.map((it) => it.str).join("");
       const sinEspacios = rawLine.replace(/\s+/g, "").toLowerCase();
 
-      // Precio de 5 unidades estrictamente en su propia línea horizontal
       const mPrice = sinEspacios.match(/^5unidades=\$?(\d+(?:[.,]\d+)?)$/);
       if (mPrice) {
         const parsed = parseFloat(mPrice[1].replace(",", "."));
@@ -1226,7 +1754,6 @@ async function analizarPDFProveedor(file) {
   try {
     const { paginas, totalCaracteres } = await extraerPaginasPDF(file);
 
-    // PROTECCIÓN #1: PDF vacío o escaneado como imagen sin capa de texto
     if (paginas.length === 0 || totalCaracteres < 30) {
       mostrarErrorPDF(
         "<strong>Lectura bloqueada (PDF vacío o sin texto):</strong> este archivo no contiene texto legible (puede estar vacío o escaneado como imagen). " +
@@ -1239,7 +1766,6 @@ async function analizarPDFProveedor(file) {
     let totalSaboresDetectados = 0;
 
     for (const pag of paginas) {
-      // Omitir carátula
       if (pag.streamCompact.includes("catalogomayorista") && pag.price5 === null) continue;
 
       const prod = identificarVapeEnPagina(pag.streamCompact, vapes);
@@ -1264,7 +1790,6 @@ async function analizarPDFProveedor(file) {
       });
     }
 
-    // PROTECCIÓN #2: Si no se reconoció ningún modelo ni ningún sabor, BLOQUEAR totalmente
     if (encontradosPorProd.size === 0 || totalSaboresDetectados === 0) {
       mostrarErrorPDF(
         `<strong>Lectura bloqueada por seguridad:</strong> se leyeron ${paginas.length} páginas de "${escapeHTML(file.name)}", ` +
@@ -1274,7 +1799,6 @@ async function analizarPDFProveedor(file) {
       return;
     }
 
-    // Construir plan de cambios únicamente sobre categoría VAPES
     const cambiosPorModelo = [];
     let totalActivar = 0;
     let totalApagarEnDetectados = 0;
@@ -1416,7 +1940,6 @@ function renderPreviewPDF() {
 
 async function aplicarCambiosPDF() {
   const info = adminState.pdfAnalisis;
-  // PROTECCIÓN #3: doble validación obligatoria antes de escribir en Supabase
   if (!info || !info.valido || info.modelosReconocidos === 0 || info.totalSaboresDetectados === 0 || !sb) {
     toast("Operación bloqueada: el PDF no pasó la validación de lectura.");
     return;
@@ -1446,6 +1969,8 @@ async function aplicarCambiosPDF() {
       }
     }
 
+    // SOLO toca disponible_proveedor en sabores (y opcionalmente costo_usd).
+    // NUNCA modifica tipo_disponibilidad, stock_propio ni ofertas relámpago.
     if (idsActivar.length > 0) {
       const { error } = await sb.from("sabores").update({ disponible_proveedor: true }).in("id", idsActivar);
       if (error) throw error;
@@ -1541,6 +2066,7 @@ el.newProductForm.addEventListener("submit", async (e) => {
   if (!sb) return;
 
   const categoria = el.npCategoria.value;
+  const tipoDisponibilidad = el.npTipoDisponibilidad.value || "a_pedido";
   const nombre = document.getElementById("npNombre").value.trim();
   const marca = document.getElementById("npMarca").value.trim();
   const puffs = categoria === "vapes" ? Number(el.npPuffs.value || 0) : 0;
@@ -1577,9 +2103,12 @@ el.newProductForm.addEventListener("submit", async (e) => {
       nombre,
       marca,
       categoria,
+      tipo_disponibilidad: tipoDisponibilidad,
       puffs,
       costo_usd: costoUSD,
       precio_ars_fijo: precioArsFijo,
+      oferta_relampago_activa: false,
+      precio_oferta_ars: null,
       imagen,
       tag,
       nota,

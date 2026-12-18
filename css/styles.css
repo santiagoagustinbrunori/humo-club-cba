@@ -488,3 +488,307 @@ a { color: inherit; text-decoration: none; }
     font-size: 0.82rem;
   }
 }
+
+/* =====================================================================
+   SISTEMA DE OFERTAS RELÁMPAGO (Estética HumoClub: Negro/Blanco + Rayo Ámbar)
+   ===================================================================== */
+.flash-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(255, 214, 10, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+  border: 1px solid rgba(255, 214, 10, 0.42);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+}
+
+.flash-banner__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.flash-banner__pill {
+  background: var(--warn);
+  color: #050505;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.flash-banner__text {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.flash-banner__btn {
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: transform var(--transition), opacity var(--transition);
+}
+
+.flash-banner__btn:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.cat-tab--flash {
+  border-color: rgba(255, 214, 10, 0.5);
+  color: var(--warn);
+  background: rgba(255, 214, 10, 0.08);
+}
+
+.cat-tab--flash:hover {
+  border-color: var(--warn);
+  color: #050505;
+  background: var(--warn);
+}
+
+.cat-tab--flash.is-active {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #050505;
+  box-shadow: 0 0 18px rgba(255, 214, 10, 0.35);
+}
+
+/* Tarjeta en oferta relámpago */
+.product-card--flash {
+  border-color: rgba(255, 214, 10, 0.45);
+}
+
+.product-card--flash:hover {
+  border-color: var(--warn);
+}
+
+.badge--flash {
+  background: var(--warn);
+  color: #050505;
+  border-color: var(--warn);
+  box-shadow: 0 0 12px rgba(255, 214, 10, 0.35);
+}
+
+.price-stack {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.price-old {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.price-promo {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.52rem;
+  font-weight: 700;
+  color: var(--warn);
+}
+
+.qv-price-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qv-price-old {
+  font-size: 1.05rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.qv-price--promo {
+  color: var(--warn);
+}
+
+.stock-pill--flash {
+  color: var(--warn);
+  border-color: rgba(255, 214, 10, 0.45);
+  background: rgba(255, 214, 10, 0.12);
+}
+
+/* Pop-up Moderno HumoClub de Oferta Relámpago */
+.modal-overlay--flash {
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.84);
+}
+
+.modal--flash {
+  max-width: 520px;
+  padding: 0;
+  overflow: hidden;
+  background: #090909;
+  border: 1.5px solid rgba(255, 214, 10, 0.6);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85), 0 0 42px rgba(255, 214, 10, 0.16);
+}
+
+.modal--flash__close {
+  background: rgba(5, 5, 5, 0.65);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.modal--flash__close:hover {
+  background: #ffffff;
+  color: #050505;
+}
+
+.flash-modal__top {
+  background:
+    radial-gradient(circle at top center, rgba(255, 214, 10, 0.22) 0%, transparent 65%),
+    linear-gradient(180deg, #171717 0%, #0b0b0b 100%);
+  border-bottom: 1px solid rgba(255, 214, 10, 0.25);
+  padding: 34px 26px 24px;
+  text-align: center;
+  position: relative;
+}
+
+.flash-modal__eyebrow {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--warn);
+  background: rgba(255, 214, 10, 0.12);
+  border: 1px solid rgba(255, 214, 10, 0.35);
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 14px;
+}
+
+.flash-modal__title {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(1.55rem, 5vw, 2.05rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+  margin-bottom: 10px;
+}
+
+.flash-modal__desc {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.flash-modal__preview {
+  padding: 20px 24px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 270px;
+  overflow-y: auto;
+}
+
+.flash-preview-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #111111;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+}
+
+.flash-preview-item__name {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.flash-preview-item__meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.flash-preview-item__prices {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.flash-preview-item__old {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.flash-preview-item__new {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--warn);
+}
+
+.flash-preview-more {
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.flash-modal__actions {
+  padding: 14px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-flash-cta {
+  width: 100%;
+  background: var(--warn);
+  color: #050505;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 14px 20px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 8px 26px rgba(255, 214, 10, 0.28);
+  transition: transform var(--transition), opacity var(--transition);
+}
+
+.btn-flash-cta:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.btn-flash-dismiss {
+  width: 100%;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition);
+}
+
+.btn-flash-dismiss:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}

@@ -298,3 +298,267 @@ body { background: var(--bg); color: var(--text); font-family: "Inter", -apple-s
   .discounts-layout { grid-template-columns: 1fr; }
   .product-edit-bar { grid-template-columns: 1fr; }
 }
+
+/* =====================================================================
+   ADMIN v3: Filtro Stock Propio vs A Pedido + Gestión Ofertas Relámpago
+   ===================================================================== */
+.tab--flash.is-active {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #050505;
+}
+
+.tab-badge--flash {
+  background: var(--warn);
+  color: #050505;
+}
+
+.tab--flash.is-active .tab-badge--flash {
+  background: #050505;
+  color: var(--warn);
+}
+
+.btn--flash {
+  background: var(--warn);
+  color: #050505;
+  border-color: var(--warn);
+}
+
+.btn--flash:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn--flash:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stock-type-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.chip--ok.is-active {
+  background: var(--ok);
+  color: #041b09;
+  border-color: var(--ok);
+}
+
+.chip--warn.is-active {
+  background: var(--warn);
+  color: #1c1600;
+  border-color: var(--warn);
+}
+
+/* Selector rápido Stock Propio | A Pedido en cada tarjeta */
+.disp-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.disp-toggle__btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.disp-toggle__btn:hover {
+  color: var(--text);
+}
+
+.disp-toggle__btn.is-stock {
+  background: rgba(48, 209, 88, 0.2);
+  color: var(--ok);
+}
+
+.disp-toggle__btn.is-pedido {
+  background: rgba(255, 214, 10, 0.2);
+  color: var(--warn);
+}
+
+.pill--flash {
+  color: var(--warn);
+  background: rgba(255, 214, 10, 0.16);
+}
+
+/* Panel de Ofertas Relámpago */
+.flash-admin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: #0a0a0a;
+}
+
+.flash-admin-banner.is-live {
+  border-color: rgba(255, 214, 10, 0.55);
+  background: linear-gradient(90deg, rgba(255, 214, 10, 0.12) 0%, #0a0a0a 100%);
+}
+
+.flash-admin-global-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flash-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  background: #090909;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.flash-bulk-bar__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flash-pct-helper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flash-pct-helper .input {
+  width: 68px;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.flash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.flash-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #090909;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.18s ease;
+}
+
+.flash-row--active {
+  border-color: rgba(255, 214, 10, 0.58);
+  background: linear-gradient(90deg, rgba(255, 214, 10, 0.08) 0%, #090909 70%);
+}
+
+.flash-row__check {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--warn);
+  cursor: pointer;
+}
+
+.flash-row__info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.flash-row__prices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flash-row__regular {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.flash-row__input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.flash-row__input-wrap input {
+  width: 104px;
+  padding: 6px 8px;
+  font-size: 0.84rem;
+}
+
+.flash-row__pct {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--warn);
+  min-width: 52px;
+}
+
+.flash-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  transition: all 0.18s ease;
+}
+
+.toggle-pill.is-on {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #050505;
+}
+
+@media (max-width: 860px) {
+  .flash-row {
+    grid-template-columns: auto 1fr;
+  }
+  .flash-row__prices,
+  .flash-row__actions {
+    grid-column: 1 / -1;
+  }
+}

@@ -442,6 +442,13 @@ function calcularEstadoSabor(stockPropio, disponibleProveedor) {
   return "agotado";
 }
 
+function esOfertaRelampagoActiva(prod) {
+  if (!prod) return false;
+  const activa = Boolean(prod.ofertaRelampagoActiva ?? prod.oferta_relampago_activa);
+  const precio = Number(prod.precioOfertaArs ?? prod.precio_oferta_ars ?? 0);
+  return activa && precio > 0;
+}
+
 function normalizarProducto(prod) {
   const saboresNormalizados = (prod.sabores || [])
     .map((s) => {
@@ -466,14 +473,31 @@ function normalizarProducto(prod) {
   const precioArsFijo =
     precioArsFijoRaw !== null && Number(precioArsFijoRaw) > 0 ? Number(precioArsFijoRaw) : null;
 
+  const precioOfertaRaw = prod.precio_oferta_ars ?? prod.precioOfertaArs ?? null;
+  const precioOfertaArs =
+    precioOfertaRaw !== null && Number(precioOfertaRaw) > 0 ? Math.round(Number(precioOfertaRaw)) : null;
+  const ofertaRelampagoActiva =
+    Boolean(prod.oferta_relampago_activa ?? prod.ofertaRelampagoActiva) && precioOfertaArs !== null;
+
+  const tipoDispRaw = prod.tipo_disponibilidad ?? prod.tipoDisponibilidad ?? null;
+  const tipoDisponibilidad =
+    tipoDispRaw === "stock_propio" || tipoDispRaw === "a_pedido"
+      ? tipoDispRaw
+      : saboresNormalizados.some((s) => s.stockPropio > 0)
+      ? "stock_propio"
+      : "a_pedido";
+
   return {
     id: prod.id,
     nombre: prod.nombre,
     marca: prod.marca,
     categoria,
+    tipoDisponibilidad,
     puffs: Number(prod.puffs || 0),
     costoUSD: Number(prod.costo_usd ?? prod.costoUSD ?? 0),
     precioArsFijo,
+    ofertaRelampagoActiva,
+    precioOfertaArs,
     imagen: prod.imagen || "",
     tag: prod.tag || null,
     nota: prod.nota || null,
@@ -485,7 +509,7 @@ function normalizarProducto(prod) {
 
 /**
  * Trae el catálogo en vivo desde Supabase (tablas productos + sabores).
- * Soporta productos con y sin migración v2 aplicada todavía.
+ * Soporta productos con migración v3, v2 o v1 de forma retrocompatible.
  */
 async function getCatalogo() {
   const sb = getSupabaseClient();
@@ -496,27 +520,36 @@ async function getCatalogo() {
     };
   }
 
-  try {
-    let { data, error } = await sb
-      .from("productos")
-      .select("id, nombre, marca, categoria, puffs, costo_usd, precio_ars_fijo, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )")
-      .eq("activo", true)
-      .order("orden", { ascending: true })
-      .order("nombre", { ascending: true });
+  const queries = [
+    "id, nombre, marca, categoria, tipo_disponibilidad, puffs, costo_usd, precio_ars_fijo, oferta_relampago_activa, precio_oferta_ars, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )",
+    "id, nombre, marca, categoria, puffs, costo_usd, precio_ars_fijo, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )",
+    "id, nombre, marca, puffs, costo_usd, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )"
+  ];
 
-    // Compatibilidad retroactiva si el usuario todavía no corrió supabase_v2_actualizacion.sql
-    if (error && (error.message || "").includes("column")) {
-      const retry = await sb
+  try {
+    let data = null;
+    let lastError = null;
+
+    for (const selectFields of queries) {
+      const res = await sb
         .from("productos")
-        .select("id, nombre, marca, puffs, costo_usd, imagen, tag, nota, es_nuevo, activo, orden, sabores ( id, nombre, stock_propio, disponible_proveedor )")
+        .select(selectFields)
         .eq("activo", true)
         .order("orden", { ascending: true })
         .order("nombre", { ascending: true });
-      data = retry.data;
-      error = retry.error;
+
+      if (!res.error) {
+        data = res.data;
+        lastError = null;
+        break;
+      }
+      lastError = res.error;
+      if (!(res.error.message || "").includes("column")) {
+        break;
+      }
     }
 
-    if (error) throw error;
+    if (lastError) throw lastError;
     if (!data || data.length === 0) {
       return {
         productos: [],
