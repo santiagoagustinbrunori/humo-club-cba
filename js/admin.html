@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin — Humo Club CBA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+  <div id="setupBanner" class="setup-banner" hidden>
+    <strong>Falta conectar Supabase:</strong> pegá tu <code>supabaseUrl</code> y <code>supabaseAnonKey</code> en <code>js/config.js</code> y recargá esta página.
+  </div>
+
+  <main id="loginView" class="login-wrap">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="img/logo.png" alt="Humo Club CBA" onerror="this.style.display='none'" />
+        <div>
+          <span class="eyebrow">PANEL PRIVADO</span>
+          <h1>HUMO CLUB CBA</h1>
+        </div>
+      </div>
+
+      <p class="muted">Ingresá con tu usuario administrador de Supabase para confirmar ventas, gestionar vapes, cargadores, AirPods, códigos de descuento y el PDF diario.</p>
+
+      <form id="loginForm" class="stack-form">
+        <label class="field-label">
+          <span>Email</span>
+          <input type="email" id="loginEmail" class="input" placeholder="tu@mail.com" required autocomplete="username" />
+        </label>
+        <label class="field-label">
+          <span>Contraseña</span>
+          <input type="password" id="loginPassword" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        </label>
+        <p id="loginError" class="error-msg" hidden></p>
+        <button type="submit" class="btn btn--primary btn--full" id="loginBtn">Ingresar al panel</button>
+      </form>
+
+      <a href="index.html" class="back-link">← Volver al catálogo público</a>
+    </div>
+  </main>
+
+  <div id="appView" hidden>
+    <header class="topbar">
+      <div class="container topbar__inner">
+        <div class="topbar__left">
+          <img src="img/logo.png" alt="Logo" class="topbar__logo" onerror="this.style.display='none'" />
+          <div>
+            <strong class="topbar__title">HUMO CLUB ADMIN</strong>
+            <span class="topbar__sub" id="adminUserEmail">—</span>
+          </div>
+        </div>
+
+        <div class="topbar__right">
+          <span class="dolar-badge" id="adminDolarBadge">USD Cripto: —</span>
+          <a href="index.html" class="btn btn--ghost btn--sm" target="_blank">Ver tienda ↗</a>
+          <button type="button" class="btn btn--ghost btn--sm" id="logoutBtn">Salir</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <section class="stats-grid">
+        <div class="stat-card stat-card--warn">
+          <span class="stat-card__label">Pedidos pendientes</span>
+          <strong id="kpiPendingOrders">0</strong>
+        </div>
+        <div class="stat-card stat-card--ok">
+          <span class="stat-card__label">Opciones en stock propio</span>
+          <strong id="kpiStock">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">Solo a pedido (proveedor)</span>
+          <strong id="kpiPedido">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">Ventas confirmadas</span>
+          <strong id="kpiConfirmedSales">$0</strong>
+        </div>
+      </section>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-tab="pedidos">
+          🧾 Pedidos <span class="tab-badge" id="tabPendingBadge" hidden>0</span>
+        </button>
+        <button type="button" class="tab" data-tab="stock">📦 Catálogo y Stock</button>
+        <button type="button" class="tab tab--flash" data-tab="ofertas">
+          ⚡ Ofertas Relámpago <span class="tab-badge tab-badge--flash" id="tabFlashBadge" hidden>0</span>
+        </button>
+        <button type="button" class="tab" data-tab="descuentos">🏷️ Descuentos</button>
+        <button type="button" class="tab" data-tab="pdf">📄 Importar PDF</button>
+        <button type="button" class="tab" data-tab="nuevo">➕ Nuevo Producto</button>
+      </div>
+
+      <!-- TAB 1: PEDIDOS PENDIENTES E HISTORIAL -->
+      <section id="tab-pedidos" class="tab-panel">
+        <div class="orders-toolbar">
+          <div class="order-filters" id="orderStatusFilters">
+            <button type="button" class="chip is-active" data-order-status="pendiente">Pendientes</button>
+            <button type="button" class="chip" data-order-status="confirmado">Confirmados</button>
+            <button type="button" class="chip" data-order-status="cancelado">Cancelados</button>
+            <button type="button" class="chip" data-order-status="all">Todos</button>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" id="refreshOrdersBtn">↻ Actualizar pedidos</button>
+        </div>
+
+        <div id="ordersList" class="orders-list">
+          <p class="muted">Cargando pedidos...</p>
+        </div>
+      </section>
+
+      <!-- TAB 2: CATÁLOGO Y STOCK (VAPES, CARGADORES, AIRPODS) -->
+      <section id="tab-stock" class="tab-panel" hidden>
+        <!-- Filtro independiente de disponibilidad: Stock Propio vs A Pedido -->
+        <div class="stock-type-bar">
+          <div class="order-filters" id="adminStockTypeFilters">
+            <button type="button" class="chip is-active" data-stock-type="all">
+              Todos (<span id="countAllType">0</span>)
+            </button>
+            <button type="button" class="chip chip--ok" data-stock-type="stock_propio">
+              ⚡ Stock Propio (<span id="countStockPropio">0</span>)
+            </button>
+            <button type="button" class="chip chip--warn" data-stock-type="a_pedido">
+              📦 A Pedido (<span id="countAPedido">0</span>)
+            </button>
+          </div>
+          <span class="muted" style="font-size:0.78rem;">Clasificación independiente del PDF del proveedor</span>
+        </div>
+
+        <div class="toolbar">
+          <input type="text" id="adminSearch" class="input" placeholder="Buscar producto, marca, sabor o variante..." />
+          <select id="adminCategoryFilter" class="input select-auto">
+            <option value="all">Todas las categorías</option>
+            <option value="vapes">💨 Vapes</option>
+            <option value="cargadores">🔌 Cargadores iPhone</option>
+            <option value="airpods">🎧 AirPods</option>
+          </select>
+          <select id="adminBrandFilter" class="input select-auto">
+            <option value="all">Todas las marcas</option>
+          </select>
+          <button type="button" class="btn btn--ghost" id="refreshBtn">↻ Actualizar</button>
+        </div>
+
+        <div id="adminProductList" class="model-list">
+          <p class="muted">Cargando productos desde Supabase...</p>
+        </div>
+      </section>
+
+      <!-- TAB 2B: GESTIÓN RÁPIDA DE OFERTAS RELÁMPAGO -->
+      <section id="tab-ofertas" class="tab-panel" hidden>
+        <div class="panel-card">
+          <div class="flash-admin-banner" id="flashAdminStatusBanner">
+            <div>
+              <h2 style="margin-bottom:4px;">⚡ Gestión rápida de Ofertas Relámpago</h2>
+              <p class="muted" id="flashAdminStatusText">Cargando estado de ofertas...</p>
+            </div>
+            <div class="flash-admin-global-actions">
+              <button type="button" class="btn btn--flash btn--sm" id="enableAllFlashBtn">
+                ⚡ Activar todas
+              </button>
+              <button type="button" class="btn btn--danger btn--sm" id="disableAllFlashBtn">
+                Apagar todas
+              </button>
+            </div>
+          </div>
+
+          <!-- Barra de herramientas masivas para preparar ofertas del día en segundos -->
+          <div class="flash-bulk-bar">
+            <div class="flash-bulk-bar__left">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="flashSelectAllVisible" />
+                <span>Seleccionar visibles (<strong id="flashSelectedCount">0</strong>)</span>
+              </label>
+            </div>
+
+            <div class="flash-bulk-bar__controls">
+              <div class="flash-pct-helper">
+                <input type="number" id="flashBulkPct" class="input" min="1" max="90" step="1" value="15" aria-label="Porcentaje de descuento rápido" />
+                <span class="muted">% OFF</span>
+                <button type="button" class="btn btn--ghost btn--sm" id="calcBulkFlashPricesBtn">Calcular precio</button>
+              </div>
+              <button type="button" class="btn btn--flash btn--sm" id="activateSelectedFlashBtn">⚡ Activar seleccionadas</button>
+              <button type="button" class="btn btn--ghost btn--sm" id="deactivateSelectedFlashBtn">Desactivar seleccionadas</button>
+            </div>
+          </div>
+
+          <!-- Filtros dentro de Ofertas Relámpago -->
+          <div class="toolbar" style="margin-bottom:4px;">
+            <input type="text" id="flashSearch" class="input" placeholder="Buscar modelo o marca..." />
+            <select id="flashCategoryFilter" class="input select-auto">
+              <option value="vapes" selected>💨 Solo Vapes</option>
+              <option value="all">Todas las categorías</option>
+              <option value="cargadores">🔌 Cargadores iPhone</option>
+              <option value="airpods">🎧 AirPods</option>
+            </select>
+            <select id="flashStateFilter" class="input select-auto">
+              <option value="all">Todos los estados</option>
+              <option value="active">⚡ Solo en oferta activa</option>
+              <option value="inactive">Sin oferta</option>
+              <option value="stock_propio">Solo Stock Propio</option>
+              <option value="a_pedido">Solo A Pedido</option>
+            </select>
+          </div>
+
+          <div id="flashProductsList" class="flash-list">
+            <p class="muted">Cargando productos...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CÓDIGOS DE DESCUENTO -->
+      <section id="tab-descuentos" class="tab-panel" hidden>
+        <div class="discounts-layout">
+          <form id="discountForm" class="panel-card stack-form">
+            <div class="panel-head-inline">
+              <h2 id="discountFormTitle">Crear código de descuento</h2>
+              <button type="button" class="btn btn--ghost btn--sm" id="cancelEditDiscountBtn" hidden>Cancelar edición</button>
+            </div>
+            <p class="muted">Creá códigos para precio especial de amigos o promos. Solo los códigos activos se pueden usar en el carrito.</p>
+
+            <input type="hidden" id="dcEditId" value="" />
+
+            <div class="form-grid">
+              <label class="field-label">
+                <span>Código * (sin espacios)</span>
+                <input type="text" id="dcCodigo" class="input input-upper" placeholder="Ej: AMIGOS" required />
+              </label>
+              <label class="field-label">
+                <span>Descripción (visible en el carrito)</span>
+                <input type="text" id="dcDescripcion" class="input" placeholder="Ej: Precio amigos en vapes" />
+              </label>
+              <label class="field-label">
+                <span>Tipo de descuento *</span>
+                <select id="dcTipo" class="input">
+                  <option value="porcentaje">Porcentaje (% OFF)</option>
+                  <option value="monto_unidad">Monto fijo por unidad ($ ARS)</option>
+                  <option value="monto_fijo">Monto fijo total ($ ARS)</option>
+                </select>
+              </label>
+              <label class="field-label">
+                <span id="dcValorLabel">Valor (% de descuento) *</span>
+                <input type="number" id="dcValor" class="input" step="0.01" min="0.01" placeholder="Ej: 15" required />
+              </label>
+            </div>
+
+            <div class="checkbox-stack">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="dcSoloVapes" checked />
+                <span>Aplicar solo a <strong>Vapes</strong> (recomendado para precio amigos)</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="dcActivo" checked />
+                <span>Código activo (habilitado para usar ahora)</span>
+              </label>
+            </div>
+
+            <button type="submit" class="btn btn--primary" id="dcSubmitBtn">Crear código</button>
+          </form>
+
+          <div class="panel-card">
+            <div class="panel-head-inline">
+              <h2>Códigos cargados</h2>
+              <button type="button" class="btn btn--ghost btn--sm" id="refreshDiscountsBtn">↻ Actualizar</button>
+            </div>
+            <div id="discountsList" class="discounts-list">
+              <p class="muted">Cargando códigos...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: IMPORTAR PDF DEL PROVEEDOR (CON PROTECCIÓN ANTI-BORRADO) -->
+      <section id="tab-pdf" class="tab-panel" hidden>
+        <div class="panel-card">
+          <h2>Sincronizar vapes con el PDF diario del proveedor</h2>
+          <p class="muted">
+            Subí el PDF diario de vapes. El sistema reconstruye cada línea (incluso los títulos curvos y textos espaciados de Canva), valida que la lectura sea real y recién ahí te habilita guardar.
+            <strong>Tu clasificación de Stock Propio / A Pedido, tus unidades físicas, tus Ofertas Relámpago, Cargadores y AirPods nunca se modifican.</strong>
+          </p>
+
+          <label class="dropzone" id="pdfDropzone" for="pdfFileInput">
+            <input type="file" id="pdfFileInput" accept="application/pdf" hidden />
+            <div class="dropzone__icon">📄</div>
+            <strong>Tocá para elegir el PDF del proveedor o arrastralo acá</strong>
+            <span class="muted">Ej: Vapers (22).pdf · Si el PDF falla o está vacío, se bloquea cualquier cambio automáticamente</span>
+          </label>
+
+          <div id="pdfProgress" class="progress-box" hidden></div>
+          <div id="pdfErrorBox" class="alert-danger" hidden></div>
+
+          <div id="pdfPreview" class="preview-box" hidden>
+            <div class="preview-header">
+              <div>
+                <h3>Vista previa de sincronización</h3>
+                <p class="muted" id="pdfSummaryText"></p>
+              </div>
+              <div class="preview-actions">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optDisableMissing" checked />
+                  <span>Apagar en proveedor los sabores que NO vinieron en los modelos <strong>detectados</strong> en este PDF</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optDisableMissingModels" />
+                  <span>Apagar también los modelos de vape completos que NO aparecieron en este PDF (desactivado por seguridad)</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optUpdatePrices" />
+                  <span>Actualizar costo USD (precio de 5 unidades) si cambió</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="pdfDiffList" class="diff-list"></div>
+
+            <div class="preview-footer">
+              <button type="button" class="btn btn--ghost" id="cancelPdfBtn">Cancelar</button>
+              <button type="button" class="btn btn--primary" id="applyPdfBtn">Aplicar cambios en Supabase</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: NUEVO PRODUCTO (VAPES / CARGADORES / AIRPODS) -->
+      <section id="tab-nuevo" class="tab-panel" hidden>
+        <form id="newProductForm" class="panel-card stack-form">
+          <h2>Cargar nuevo producto al catálogo</h2>
+
+          <div class="form-grid">
+            <label class="field-label">
+              <span>Categoría *</span>
+              <select id="npCategoria" class="input">
+                <option value="vapes">💨 Vape</option>
+                <option value="cargadores">🔌 Cargador iPhone (Base + Cable)</option>
+                <option value="airpods">🎧 AirPods</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span>Disponibilidad inicial *</span>
+              <select id="npTipoDisponibilidad" class="input">
+                <option value="a_pedido">📦 A Pedido (proveedor)</option>
+                <option value="stock_propio">⚡ Stock Propio (disponible físicamente)</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span>Nombre del modelo *</span>
+              <input type="text" id="npNombre" class="input" placeholder="Ej: AirPods Pro 2 / Ignite V600" required />
+            </label>
+            <label class="field-label">
+              <span>Marca *</span>
+              <input type="text" id="npMarca" class="input" placeholder="Ej: Apple / Ignite / Elfbar" required />
+            </label>
+            <label class="field-label" id="npPuffsGroup">
+              <span>Puffs *</span>
+              <input type="number" id="npPuffs" class="input" placeholder="Ej: 40000" min="0" value="40000" />
+            </label>
+            <label class="field-label">
+              <span>Costo USD (usado si no ponés precio fijo ARS)</span>
+              <input type="number" id="npCosto" class="input" step="0.01" min="0" placeholder="Ej: 14.50" />
+            </label>
+            <label class="field-label">
+              <span>Precio fijo al público en $ ARS (opcional)</span>
+              <input type="number" id="npPrecioArs" class="input" step="100" min="0" placeholder="Ej: 45000 (dejar vacío para usar USD + 30%)" />
+            </label>
+            <label class="field-label">
+              <span>Ruta o URL de la foto</span>
+              <input type="text" id="npImagen" class="input" placeholder="img/productos/mi-producto.png (o link https://...)" />
+            </label>
+            <label class="field-label">
+              <span>Etiqueta opcional (ej: PROMO / NUEVO)</span>
+              <input type="text" id="npTag" class="input" placeholder="Dejar vacío si no aplica" />
+            </label>
+          </div>
+
+          <label class="field-label">
+            <span>Descripción / nota aclaratoria opcional</span>
+            <input type="text" id="npNota" class="input" placeholder="Ej: Incluye base 20W + cable / Estuche USB-C" />
+          </label>
+
+          <label class="checkbox-inline">
+            <input type="checkbox" id="npEsNuevo" checked />
+            <span>Marcar con badge "NUEVO" en la tienda</span>
+          </label>
+
+          <label class="field-label">
+            <span id="npSaboresLabel">Sabores / Variantes iniciales (uno por línea) *</span>
+            <textarea id="npSabores" class="input textarea" rows="5" placeholder="Watermelon Ice&#10;Strawberry Kiwi&#10;Miami Mint" required></textarea>
+          </label>
+
+          <button type="submit" class="btn btn--primary" id="npSubmitBtn">Guardar producto en Supabase</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="adminToast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/products.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
