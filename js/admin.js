@@ -165,6 +165,34 @@ function tieneOfertaActivaAdmin(prod) {
   return Boolean(prod.oferta_relampago_activa) && Number(prod.precio_oferta_ars || 0) > 0;
 }
 
+// Un modelo solo cuenta como STOCK PROPIO si está clasificado así Y tiene al menos 1 sabor con stock_propio > 0
+function esModeloConStockPropio(prod) {
+  if (!prod) return false;
+  const tieneUnidades = (prod.sabores || []).some((s) => Number(s.stock_propio) > 0);
+  return prod.tipo_disponibilidad === "stock_propio" && tieneUnidades;
+}
+
+// Sincroniza productos.tipo_disponibilidad con el stock propio real de sus sabores
+async function sincronizarTipoDisponibilidad(prod) {
+  if (!prod || !sb) return null;
+  const tieneUnidades = (prod.sabores || []).some((s) => Number(s.stock_propio) > 0);
+  const esperado = tieneUnidades ? "stock_propio" : "a_pedido";
+  if (prod.tipo_disponibilidad === esperado) return null;
+
+  const { error } = await sb
+    .from("productos")
+    .update({ tipo_disponibilidad: esperado })
+    .eq("id", prod.id);
+
+  if (error) {
+    console.warn("No se pudo sincronizar tipo_disponibilidad:", error.message);
+    return null;
+  }
+
+  prod.tipo_disponibilidad = esperado;
+  return esperado;
+}
+
 function normalizarTexto(str) {
   return String(str || "")
     .toLowerCase()
@@ -498,12 +526,30 @@ el.ordersList.addEventListener("click", async (e) => {
     }
 
     await Promise.all([cargarProductosAdmin(), cargarPedidosAdmin()]);
+
+    // Respaldo del lado cliente: si algún modelo quedó con 0 stock propio tras el pedido, pasarlo a 'a_pedido'
+    let pasadosCliente = 0;
+    for (const p of adminState.productos) {
+      const tieneUnidades = p.sabores.some((s) => Number(s.stock_propio) > 0);
+      if (p.tipo_disponibilidad === "stock_propio" && !tieneUnidades) {
+        const res = await sincronizarTipoDisponibilidad(p);
+        if (res === "a_pedido") pasadosCliente++;
+      }
+    }
+    if (pasadosCliente > 0) {
+      renderContadoresTipoStock();
+      renderListaProductos();
+      renderPanelOfertas();
+    }
+
     const desc = data?.unidades_descontadas ?? 0;
     const aped = data?.unidades_a_pedido_o_sin_stock ?? 0;
+    const pasados = Math.max(Number(data?.productos_pasados_a_pedido ?? 0), pasadosCliente);
+    const extraSinStock = pasados > 0 ? ` · ${pasados} modelo(s) pasaron a A Pedido` : "";
     toast(
       aped > 0
-        ? `Pedido #${orderId} confirmado · Descontadas: ${desc} (${aped} eran a pedido)`
-        : `Pedido #${orderId} confirmado · Se descontaron ${desc} unidad(es)`
+        ? `Pedido #${orderId} confirmado · Descontadas: ${desc} (${aped} eran a pedido)${extraSinStock}`
+        : `Pedido #${orderId} confirmado · Se descontaron ${desc} unidad(es)${extraSinStock}`
     );
     return;
   }
@@ -551,12 +597,13 @@ async function cargarProductosAdmin() {
 
   adminState.productos = (data || []).map((p) => {
     const sabores = (p.sabores || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    const tieneUnidades = sabores.some((s) => Number(s.stock_propio) > 0);
     const tipoDisp =
-      p.tipo_disponibilidad === "stock_propio" || p.tipo_disponibilidad === "a_pedido"
-        ? p.tipo_disponibilidad
-        : sabores.some((s) => s.stock_propio > 0)
-        ? "stock_propio"
-        : "a_pedido";
+      p.tipo_disponibilidad === "a_pedido"
+        ? "a_pedido"
+        : p.tipo_disponibilidad === "stock_propio"
+        ? (tieneUnidades ? "stock_propio" : "a_pedido")
+        : (tieneUnidades ? "stock_propio" : "a_pedido");
     return {
       ...p,
       categoria: p.categoria || "vapes",
@@ -589,8 +636,8 @@ function renderContadoresTipoStock() {
       : adminState.productos.filter((p) => p.categoria === adminState.categoria);
 
   const total = enCategoria.length;
-  const propios = enCategoria.filter((p) => p.tipo_disponibilidad === "stock_propio").length;
-  const aPedido = enCategoria.filter((p) => p.tipo_disponibilidad === "a_pedido").length;
+  const propios = enCategoria.filter((p) => esModeloConStockPropio(p)).length;
+  const aPedido = total - propios;
 
   el.countAllType.textContent = total;
   el.countStockPropio.textContent = propios;
@@ -609,7 +656,8 @@ function renderListaProductos() {
   const filtrados = adminState.productos.filter((p) => {
     if (adminState.categoria !== "all" && p.categoria !== adminState.categoria) return false;
     if (adminState.marca !== "all" && p.marca !== adminState.marca) return false;
-    if (adminState.filtroTipoStock !== "all" && p.tipo_disponibilidad !== adminState.filtroTipoStock) return false;
+    if (adminState.filtroTipoStock === "stock_propio" && !esModeloConStockPropio(p)) return false;
+    if (adminState.filtroTipoStock === "a_pedido" && esModeloConStockPropio(p)) return false;
     if (!q) return true;
     return (
       normalizarTexto(p.nombre).includes(q) ||
@@ -632,7 +680,7 @@ function renderListaProductos() {
       const precioARS = formatARS(calcularPrecioPublicoAdmin(p));
       const usaPrecioFijo = p.precio_ars_fijo && Number(p.precio_ars_fijo) > 0;
       const enOferta = tieneOfertaActivaAdmin(p);
-      const esStockPropio = p.tipo_disponibilidad === "stock_propio";
+      const esStockPropio = esModeloConStockPropio(p);
 
       const filasSabores = p.sabores
         .map((s) => {
@@ -761,7 +809,17 @@ el.adminProductList.addEventListener("click", async (e) => {
     const prodId = dispBtn.dataset.setDisp;
     const nuevoTipo = dispBtn.dataset.dispVal;
     const prod = adminState.productos.find((p) => p.id === prodId);
-    if (!prod || prod.tipo_disponibilidad === nuevoTipo) return;
+    if (!prod) return;
+
+    const tieneUnidades = prod.sabores.some((s) => Number(s.stock_propio) > 0);
+    if (nuevoTipo === "stock_propio" && !tieneUnidades) {
+      adminState.abiertos.add(prodId);
+      renderListaProductos();
+      toast(`Para pasar "${prod.nombre}" a Stock Propio, sumá al menos 1 unidad (+) en un sabor.`);
+      return;
+    }
+
+    if (prod.tipo_disponibilidad === nuevoTipo) return;
 
     const { error } = await sb
       .from("productos")
@@ -923,9 +981,19 @@ el.adminProductList.addEventListener("click", async (e) => {
     const { error } = await sb.from("sabores").update({ stock_propio: nuevoStock }).eq("id", saborId);
     if (error) return toast("Error actualizando stock: " + error.message);
     sabor.stock_propio = nuevoStock;
+
+    const cambioTipo = await sincronizarTipoDisponibilidad(prod);
     renderKPIs();
+    renderContadoresTipoStock();
     renderListaProductos();
+    renderPanelOfertas();
     renderPedidos();
+
+    if (cambioTipo === "a_pedido") {
+      toast(`"${prod.nombre}" se quedó sin stock propio y pasó a A Pedido`);
+    } else if (cambioTipo === "stock_propio") {
+      toast(`"${prod.nombre}" pasó a Stock Propio`);
+    }
     return;
   }
 
@@ -942,9 +1010,17 @@ el.adminProductList.addEventListener("click", async (e) => {
     const { error } = await sb.from("sabores").delete().eq("id", saborId);
     if (error) return toast("Error eliminando: " + error.message);
     prod.sabores = prod.sabores.filter((s) => s.id !== saborId);
-    toast("Opción eliminada");
+
+    const cambioTipo = await sincronizarTipoDisponibilidad(prod);
+    toast(
+      cambioTipo === "a_pedido"
+        ? `Opción eliminada · "${prod.nombre}" pasó a A Pedido`
+        : "Opción eliminada"
+    );
     renderKPIs();
+    renderContadoresTipoStock();
     renderListaProductos();
+    renderPanelOfertas();
   }
 });
 
@@ -996,8 +1072,8 @@ function obtenerProductosFiltradosOfertas() {
     const activa = tieneOfertaActivaAdmin(p);
     if (adminState.flashFiltroEstado === "active" && !activa) return false;
     if (adminState.flashFiltroEstado === "inactive" && activa) return false;
-    if (adminState.flashFiltroEstado === "stock_propio" && p.tipo_disponibilidad !== "stock_propio") return false;
-    if (adminState.flashFiltroEstado === "a_pedido" && p.tipo_disponibilidad !== "a_pedido") return false;
+    if (adminState.flashFiltroEstado === "stock_propio" && !esModeloConStockPropio(p)) return false;
+    if (adminState.flashFiltroEstado === "a_pedido" && esModeloConStockPropio(p)) return false;
     if (!q) return true;
     return normalizarTexto(p.nombre).includes(q) || normalizarTexto(p.marca).includes(q);
   });
@@ -1044,10 +1120,9 @@ function renderPanelOfertas() {
       const numVal = Number(draftVal || 0);
       const pct = numVal > 0 && regular > numVal ? Math.round(((regular - numVal) / regular) * 100) : 0;
       const checked = adminState.flashSeleccionados.has(p.id) ? "checked" : "";
-      const dispPill =
-        p.tipo_disponibilidad === "stock_propio"
-          ? `<span class="pill pill--stock">Stock Propio</span>`
-          : `<span class="pill pill--pedido">A Pedido</span>`;
+      const dispPill = esModeloConStockPropio(p)
+        ? `<span class="pill pill--stock">Stock Propio</span>`
+        : `<span class="pill pill--pedido">A Pedido</span>`;
 
       return `
         <div class="flash-row ${activa ? "flash-row--active" : ""}" data-flash-prod="${escapeHTML(p.id)}">
