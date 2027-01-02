@@ -566,3 +566,45 @@ body { background: var(--bg); color: var(--text); font-family: "Inter", -apple-s
     grid-column: 1 / -1;
   }
 }
+
+
+/* Tarjetas de modelos nuevos detectados en el Importador de PDF */
+.diff-card--new-model {
+  border-color: rgba(48, 209, 88, 0.55);
+  background: linear-gradient(90deg, rgba(48, 209, 88, 0.08) 0%, #090909 75%);
+  gap: 10px;
+}
+
+.diff-card--new-model.is-skipped {
+  opacity: 0.5;
+  border-color: var(--border);
+  background: #090909;
+}
+
+.new-model-fields {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 110px 100px;
+  gap: 8px;
+}
+
+.new-model-fields .field-label {
+  font-size: 0.72rem;
+}
+
+.new-model-fields .input {
+  padding: 6px 9px;
+  font-size: 0.82rem;
+}
+
+.diff-tag--new-flavor {
+  background: rgba(48, 209, 88, 0.22);
+  border: 1px solid rgba(48, 209, 88, 0.45);
+  color: #6df08d;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .new-model-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -277,7 +277,7 @@
         <div class="panel-card">
           <h2>Sincronizar vapes con el PDF diario del proveedor</h2>
           <p class="muted">
-            Subí el PDF diario de vapes. El sistema reconstruye cada línea (incluso los títulos curvos y textos espaciados de Canva), valida que la lectura sea real y recién ahí te habilita guardar.
+            Subí el PDF diario de vapes. El sistema detecta automáticamente <strong>modelos nuevos completos</strong> (con marca, puffs, costo USD y todos sus sabores), <strong>sabores nuevos en modelos existentes</strong> y cambios de disponibilidad.
             <strong>Tu clasificación de Stock Propio / A Pedido, tus unidades físicas, tus Ofertas Relámpago, Cargadores y AirPods nunca se modifican.</strong>
           </p>
 
@@ -298,6 +298,14 @@
                 <p class="muted" id="pdfSummaryText"></p>
               </div>
               <div class="preview-actions">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optCreateNewModels" checked />
+                  <span>Crear automáticamente los <strong>modelos nuevos</strong> detectados en este PDF (con todos sus sabores)</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="optAddNewFlavors" checked />
+                  <span>Agregar automáticamente los <strong>sabores nuevos</strong> detectados en modelos existentes</span>
+                </label>
                 <label class="checkbox-inline">
                   <input type="checkbox" id="optDisableMissing" checked />
                   <span>Apagar en proveedor los sabores que NO vinieron en los modelos <strong>detectados</strong> en este PDF</span>

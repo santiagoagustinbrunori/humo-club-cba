@@ -95,6 +95,8 @@ const el = {
   pdfPreview: document.getElementById("pdfPreview"),
   pdfSummaryText: document.getElementById("pdfSummaryText"),
   pdfDiffList: document.getElementById("pdfDiffList"),
+  optCreateNewModels: document.getElementById("optCreateNewModels"),
+  optAddNewFlavors: document.getElementById("optAddNewFlavors"),
   optDisableMissing: document.getElementById("optDisableMissing"),
   optDisableMissingModels: document.getElementById("optDisableMissingModels"),
   optUpdatePrices: document.getElementById("optUpdatePrices"),
@@ -240,7 +242,11 @@ function compactarParaPDF(str) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9/]/g, "")
+    .replace(/atrawberry/g, "strawberry")
     .replace(/stawberry/g, "strawberry")
+    .replace(/strawberr(?!y)/g, "strawberry")
+    .replace(/raimbow/g, "rainbow")
+    .replace(/nectariene/g, "nectarine")
     .replace(/watermelonj/g, "watermelon")
     .replace(/slushjy/g, "slushy")
     .replace(/bublegum/g, "bubblegum")
@@ -1780,8 +1786,10 @@ el.discountsList.addEventListener("click", async (e) => {
 
 // =========================================================
 // TAB 4: IMPORTADOR DE PDF DEL PROVEEDOR
+// Detecta automáticamente: modelos nuevos, sabores nuevos en modelos
+// existentes, cambios de proveedor y cambios de precio USD.
 // GARANTÍA: NUNCA modifica tipo_disponibilidad, stock_propio,
-// oferta_relampago_activa ni precio_oferta_ars.
+// oferta_relampago_activa ni precio_oferta_ars de modelos existentes.
 // =========================================================
 const MODEL_ALIASES_COMPACT = {
   "elfbar-40k-sweet-king": ["sweetking"],
@@ -1807,16 +1815,188 @@ const MODEL_ALIASES_COMPACT = {
   "blacksheep-15k": ["blacksheep15k"]
 };
 
-function identificarVapeEnPagina(streamCompact, vapes) {
+const KNOWN_VAPE_BRANDS = [
+  { marca: "Elfbar", keys: ["elfbar", "elf bar"] },
+  { marca: "Ignite", keys: ["ignite"] },
+  { marca: "Dinner Lady", keys: ["dinner lady", "dinner"] },
+  { marca: "Luffbar", keys: ["luffbar"] },
+  { marca: "Life Pod", keys: ["life pod", "lifepod"] },
+  { marca: "Blacksheep", keys: ["blacksheep", "black sheep"] },
+  { marca: "Flavor Beast", keys: ["flavor beast"] },
+  { marca: "Baddy Bar", keys: ["baddy bar", "baddybar"] },
+  { marca: "Lost Mary", keys: ["lost mary"] },
+  { marca: "Geek Bar", keys: ["geek bar", "geekbar"] },
+  { marca: "Oxbar", keys: ["oxbar"] },
+  { marca: "Waka", keys: ["waka"] },
+  { marca: "Vozol", keys: ["vozol"] },
+  { marca: "Nikbar", keys: ["nikbar"] },
+  { marca: "Priv Bar", keys: ["priv bar"] },
+  { marca: "Fume", keys: ["fume"] },
+  { marca: "HQD", keys: ["hqd"] }
+];
+
+function limpiarSaborPDF(raw) {
+  let s = String(raw || "").replace(/\s+/g, " ").trim();
+  // Quitar prefijos de stock suelto como "1 KIWI PASSION FRUIT"
+  s = s.replace(/^\d+\s+/, "").trim();
+  // Normalizar separador "/"
+  s = s.replace(/\s*\/\s*/g, " / ");
+
+  // Corregir errores de tipeo típicos del proveedor
+  const correcciones = [
+    [/\bATRAWBERRY\b/gi, "STRAWBERRY"],
+    [/\bSTAWBERRY\b/gi, "STRAWBERRY"],
+    [/\bSTRAWBERR\b/gi, "STRAWBERRY"],
+    [/\bRAIMBOW\b/gi, "RAINBOW"],
+    [/\bBUBLEGUM\b/gi, "BUBBLEGUM"],
+    [/\bBUBLE\b/gi, "BUBBLE"],
+    [/\bBUBALO\b/gi, "BUBALOO"],
+    [/\bSLUSHJY\b/gi, "SLUSHY"],
+    [/\bHULS\b/gi, "HULLS"],
+    [/\bHAWAI\b/gi, "HAWAII"],
+    [/\bNECTARIENE\b/gi, "NECTARINE"],
+    [/\bWATERMELON\s+J\b/gi, "WATERMELON"],
+    [/\bWATERMELONJ\b/gi, "WATERMELON"]
+  ];
+  for (const [pat, repl] of correcciones) {
+    s = s.replace(pat, repl);
+  }
+
+  // Title Case prolijo (respetando "/" y siglas como "LA")
+  return s
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => {
+      if (w === "/") return "/";
+      if (w.toUpperCase() === "LA") return "LA";
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
+function limpiarTituloModeloPDF(raw) {
+  const s = String(raw || "").replace(/\s+/g, " ").trim();
+  return s
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => {
+      const wu = w.toUpperCase();
+      if (/^\d+K$/.test(wu)) return wu.toLowerCase(); // 15k, 35k, 40k
+      if (/^(V\d+|TE\d+|BC\d+|EB)$/.test(wu)) return wu;
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
+function inferirMarcaDesdeTitulo(titulo) {
+  const tl = normalizarTexto(titulo);
+  for (const item of KNOWN_VAPE_BRANDS) {
+    if (item.keys.some((k) => tl.includes(k))) return item.marca;
+  }
+  const palabras = String(titulo || "").trim().split(/\s+/).filter(Boolean);
+  const marcaWords = [];
+  for (const w of palabras) {
+    if (/\d/.test(w)) break;
+    marcaWords.push(w);
+  }
+  return marcaWords.slice(0, 2).join(" ") || palabras[0] || "Vape";
+}
+
+function inferirPuffsDesdeTitulo(titulo) {
+  const tl = String(titulo || "").toLowerCase();
+  const mK = tl.match(/(\d+)\s*k\b/);
+  if (mK) return Number(mK[1]) * 1000;
+  const mExact = tl.match(/\b(?:te|bc)?(\d{4,5})\b/);
+  if (mExact) return Number(mExact[1]);
+  const mV = tl.match(/\bv(\d{3})\b/);
+  if (mV) return Number(mV[1]) * 100;
+  return 0;
+}
+
+function tokenizarNombreModelo(str) {
+  const norm = normalizarTexto(str)
+    .replace(/\belf bar\b/g, "elfbar")
+    .replace(/\bblack sheep\b/g, "blacksheep")
+    .replace(/\blife pod\b/g, "lifepod")
+    .replace(/\bbaddy bar\b/g, "baddybar");
+  const tokens = norm.split(" ").filter(Boolean).map((t) => {
+    const m = t.match(/^(\d{4,5})$/);
+    if (m && Number(m[1]) % 1000 === 0) return `${Number(m[1]) / 1000}k`;
+    return t;
+  });
+  return new Set(tokens);
+}
+
+function mismosTokensModelo(setA, setB) {
+  if (setA.size < 2 || setA.size !== setB.size) return false;
+  for (const t of setA) {
+    if (!setB.has(t)) return false;
+  }
+  return true;
+}
+
+function identificarVapeEnPagina(pag, vapes) {
+  const titleComp = pag.titleCompact || "";
+  const titleSlug = slugify(pag.titleClean || "");
+
+  if (titleComp) {
+    // 1. Coincidencia exacta por nombre compactado o slug/id
+    for (const prod of vapes) {
+      if (compactarParaPDF(prod.nombre) === titleComp || (titleSlug && prod.id === titleSlug)) {
+        return prod;
+      }
+    }
+    // 2. Alias conocidos verificados sobre el TÍTULO de la página (evita falsos positivos)
+    for (const prod of vapes) {
+      const aliases = MODEL_ALIASES_COMPACT[prod.id] || [];
+      if (aliases.some((a) => titleComp.includes(a))) return prod;
+    }
+    // 3. Mismos tokens en cualquier orden (ej: "Elfbar Duke 35k" == "Elfbar 35k duke")
+    const titleTokens = tokenizarNombreModelo(pag.titleClean);
+    for (const prod of vapes) {
+      if (mismosTokensModelo(titleTokens, tokenizarNombreModelo(prod.nombre))) {
+        return prod;
+      }
+    }
+    return null;
+  }
+
+  // Fallback solo si no se pudo aislar título en la página
   for (const prod of vapes) {
     const aliases = MODEL_ALIASES_COMPACT[prod.id] || [];
-    if (aliases.some((a) => streamCompact.includes(a))) return prod;
+    if (aliases.some((a) => pag.streamCompact.includes(a))) return prod;
   }
   for (const prod of vapes) {
     const compNombre = compactarParaPDF(prod.nombre);
-    if (compNombre && streamCompact.includes(compNombre)) return prod;
+    if (compNombre && pag.streamCompact.includes(compNombre)) return prod;
   }
   return null;
+}
+
+function unirItemsHorizontalConEspacios(itemsOrdenadosX) {
+  let texto = "";
+  let prevEndX = null;
+
+  for (const it of itemsOrdenadosX) {
+    const str = String(it.str || "");
+    if (!str) continue;
+
+    if (!str.trim()) {
+      if (texto && !texto.endsWith(" ")) texto += " ";
+      if (it.width > 0) prevEndX = it.x + it.width;
+      continue;
+    }
+
+    if (prevEndX !== null && texto && !texto.endsWith(" ")) {
+      const gap = it.x - prevEndX;
+      if (gap > Math.max(1.5, (it.fontSize || 10) * 0.22)) {
+        texto += " ";
+      }
+    }
+    texto += str;
+    prevEndX = it.x + (it.width || 0);
+  }
+  return texto.replace(/\s+/g, " ").trim();
 }
 
 async function abrirDocumentoPDF(buffer) {
@@ -1840,27 +2020,38 @@ async function extraerPaginasPDF(file) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const rawItems = (content.items || []).filter((it) => it.str && it.str.trim());
 
-    const streamRaw = rawItems.map((it) => it.str).join("");
+    // Conservar TODOS los ítems (incluidos espacios explícitos) con coordenadas y tamaño de fuente
+    const allItems = (content.items || [])
+      .filter((it) => typeof it.str === "string" && it.str.length > 0)
+      .map((it) => {
+        const t = Array.isArray(it.transform) ? it.transform : [12, 0, 0, 12, 0, 0];
+        const fontSize = Math.hypot(t[0] || 0, t[1] || 0) || Math.abs(t[3] || 12);
+        const rotated = Math.abs(t[1] || 0) > 0.01 || Math.abs(t[2] || 0) > 0.01;
+        return {
+          str: it.str,
+          x: t[4] || 0,
+          y: t[5] || 0,
+          width: Number(it.width || 0),
+          fontSize,
+          rotated
+        };
+      });
+
+    const streamRaw = allItems.map((it) => it.str).join("");
     totalCaracteres += streamRaw.replace(/\s+/g, "").length;
     const streamCompact = compactarParaPDF(streamRaw);
 
-    const sortedItems = rawItems
-      .map((it) => ({
-        str: it.str,
-        x: Array.isArray(it.transform) ? it.transform[4] : 0,
-        y: Array.isArray(it.transform) ? it.transform[5] : 0
-      }))
-      .sort((a, b) => {
-        if (Math.abs(b.y - a.y) > 4) return b.y - a.y;
-        return a.x - b.x;
-      });
+    // Agrupar líneas horizontales por coordenada Y (±3.5pt)
+    const sortedForLines = [...allItems].sort((a, b) => {
+      if (Math.abs(b.y - a.y) > 3.5) return b.y - a.y;
+      return a.x - b.x;
+    });
 
     const gruposY = [];
-    for (const item of sortedItems) {
+    for (const item of sortedForLines) {
       const last = gruposY[gruposY.length - 1];
-      if (!last || Math.abs(last.y - item.y) > 4) {
+      if (!last || Math.abs(last.y - item.y) > 3.5) {
         gruposY.push({ y: item.y, items: [item] });
       } else {
         last.items.push(item);
@@ -1868,17 +2059,39 @@ async function extraerPaginasPDF(file) {
     }
 
     const lineCompacts = new Set();
+    const parsedLines = [];
     let price5 = null;
+    let minPriceY = null;
+    let maxPriceY = null;
+    let esVencido = false;
+    const vencidoYs = [];
 
     for (const grp of gruposY) {
       grp.items.sort((a, b) => a.x - b.x);
-      const rawLine = grp.items.map((it) => it.str).join("");
-      const sinEspacios = rawLine.replace(/\s+/g, "").toLowerCase();
+      const rawLine = unirItemsHorizontalConEspacios(grp.items);
+      if (!rawLine) continue;
 
-      const mPrice = sinEspacios.match(/^5unidades=\$?(\d+(?:[.,]\d+)?)$/);
-      if (mPrice) {
-        const parsed = parseFloat(mPrice[1].replace(",", "."));
-        if (!isNaN(parsed) && parsed > 0) price5 = parsed;
+      const sinEspacios = rawLine.replace(/\s+/g, "").toLowerCase();
+      const rotatedLine = grp.items.some((it) => it.str.trim() && it.rotated);
+
+      if (sinEspacios.includes("vencido")) esVencido = true;
+      if (
+        sinEspacios.includes("vencido") ||
+        sinEspacios.includes("nocambian") ||
+        sinEspacios.includes("equipoanda")
+      ) {
+        vencidoYs.push(grp.y);
+      }
+
+      const isPriceLine = /^\d+unidades=\$?\d+(?:[.,]\d+)?$/.test(sinEspacios);
+      if (isPriceLine) {
+        if (minPriceY === null || grp.y < minPriceY) minPriceY = grp.y;
+        if (maxPriceY === null || grp.y > maxPriceY) maxPriceY = grp.y;
+        const mPrice = sinEspacios.match(/^5unidades=\$?(\d+(?:[.,]\d+)?)$/);
+        if (mPrice) {
+          const parsed = parseFloat(mPrice[1].replace(",", "."));
+          if (!isNaN(parsed) && parsed > 0) price5 = parsed;
+        }
       }
 
       const comp = compactarParaPDF(rawLine);
@@ -1891,13 +2104,62 @@ async function extraerPaginasPDF(file) {
         lineCompacts.add(compSinCantidad);
         lineCompacts.add(compSinCantidad.replace(/\//g, ""));
       }
+
+      parsedLines.push({
+        y: grp.y,
+        raw: rawLine,
+        sinEspacios,
+        rotated: rotatedLine,
+        isPriceLine
+      });
+    }
+
+    // Reconstruir el TÍTULO de la página en orden de stream (soporta títulos curvos de Canva y rectos)
+    const titleParts = [];
+    for (const it of allItems) {
+      if (maxPriceY !== null && it.y <= maxPriceY + 25) continue;
+      if (vencidoYs.some((vy) => Math.abs(it.y - vy) <= 6)) continue;
+      if (it.str.trim() && it.fontSize < 18) continue;
+      titleParts.push(it.str);
+    }
+    const rawTitle = titleParts.join("").replace(/\s+/g, " ").trim();
+    const titleClean = limpiarTituloModeloPDF(rawTitle);
+    const titleCompact = compactarParaPDF(rawTitle);
+
+    // Extraer lista limpia de SABORES (líneas horizontales debajo del bloque de precios)
+    const saboresExtraidos = [];
+    const seenSaboresComp = new Set();
+    for (const ln of parsedLines) {
+      if (minPriceY !== null && ln.y >= minPriceY - 5) continue;
+      if (ln.rotated || ln.isPriceLine) continue;
+      if (
+        ln.sinEspacios.includes("vencido") ||
+        ln.sinEspacios.includes("nocambian") ||
+        ln.sinEspacios.includes("equipoanda") ||
+        ln.sinEspacios.includes("unidades=")
+      ) {
+        continue;
+      }
+      // Descartar líneas que no parezcan texto de sabor
+      if (ln.raw.replace(/[^a-zA-Z]/g, "").length < 3) continue;
+
+      const nombreLimpio = limpiarSaborPDF(ln.raw);
+      const comp = compactarParaPDF(nombreLimpio);
+      if (comp && !seenSaboresComp.has(comp)) {
+        seenSaboresComp.add(comp);
+        saboresExtraidos.push({ nombre: nombreLimpio, compact: comp });
+      }
     }
 
     paginas.push({
       numero: i,
       streamCompact,
       lineCompacts,
-      price5
+      price5,
+      esVencido,
+      titleClean,
+      titleCompact,
+      saboresExtraidos
     });
   }
 
@@ -1922,10 +2184,6 @@ async function analizarPDFProveedor(file) {
   }
 
   const vapes = adminState.productos.filter((p) => p.categoria === "vapes");
-  if (vapes.length === 0) {
-    mostrarErrorPDF("<strong>No hay vapes cargados</strong> en la base de datos para comparar.");
-    return;
-  }
 
   el.pdfProgress.hidden = false;
   el.pdfProgress.textContent = `Analizando "${file.name}"...`;
@@ -1942,37 +2200,95 @@ async function analizarPDFProveedor(file) {
     }
 
     const encontradosPorProd = new Map();
-    let totalSaboresDetectados = 0;
+    const nuevosModelos = [];
+    const seenNewModels = new Set();
+    let totalSaboresExistentesDetectados = 0;
+    let totalSaboresNuevosEnExistentes = 0;
+    let totalSaboresEnNuevosModelos = 0;
 
     for (const pag of paginas) {
+      // Omitir carátula del catálogo
       if (pag.streamCompact.includes("catalogomayorista") && pag.price5 === null) continue;
 
-      const prod = identificarVapeEnPagina(pag.streamCompact, vapes);
-      if (!prod) continue;
+      const prod = identificarVapeEnPagina(pag, vapes);
 
-      const saboresActivosHoy = new Set();
-      for (const s of prod.sabores) {
-        const clave = compactarParaPDF(s.nombre);
-        if (!clave) continue;
-        if (pag.lineCompacts.has(clave) || pag.lineCompacts.has(clave.replace(/\//g, ""))) {
-          saboresActivosHoy.add(s.id);
+      if (prod) {
+        const saboresActivosHoy = new Set();
+        const existingCompacts = new Set();
+
+        for (const s of prod.sabores) {
+          const clave = compactarParaPDF(s.nombre);
+          if (!clave) continue;
+          existingCompacts.add(clave);
+          existingCompacts.add(clave.replace(/\//g, ""));
+          if (pag.lineCompacts.has(clave) || pag.lineCompacts.has(clave.replace(/\//g, ""))) {
+            saboresActivosHoy.add(s.id);
+          }
         }
+
+        // Detectar sabores NUEVOS que trajo el PDF para este modelo existente
+        const nuevosSabores = [];
+        for (const ext of pag.saboresExtraidos) {
+          const yaExiste =
+            existingCompacts.has(ext.compact) ||
+            existingCompacts.has(ext.compact.replace(/\//g, ""));
+          if (!yaExiste) {
+            nuevosSabores.push(ext.nombre);
+          }
+        }
+
+        totalSaboresExistentesDetectados += saboresActivosHoy.size;
+        totalSaboresNuevosEnExistentes += nuevosSabores.length;
+
+        encontradosPorProd.set(prod.id, {
+          prod,
+          pagina: pag.numero,
+          precio5: pag.price5,
+          saboresActivosHoy,
+          nuevosSabores
+        });
+      } else {
+        // Modelo NO encontrado en Supabase -> registrarlo como NUEVO MODELO si la página tiene datos válidos
+        const tieneTituloValido = pag.titleClean && pag.titleClean.replace(/[^a-zA-Z]/g, "").length >= 3;
+        const tieneContenido = pag.price5 !== null || pag.saboresExtraidos.length > 0;
+        if (!tieneTituloValido || !tieneContenido) continue;
+
+        const keyNuevo = pag.titleCompact || slugify(pag.titleClean);
+        if (seenNewModels.has(keyNuevo)) continue;
+        seenNewModels.add(keyNuevo);
+
+        const listaSabores = pag.saboresExtraidos.map((s) => s.nombre);
+        totalSaboresEnNuevosModelos += listaSabores.length;
+
+        nuevosModelos.push({
+          tempIdx: nuevosModelos.length,
+          incluir: true,
+          pagina: pag.numero,
+          nombre: pag.titleClean,
+          marca: inferirMarcaDesdeTitulo(pag.titleClean),
+          puffs: inferirPuffsDesdeTitulo(pag.titleClean),
+          costo_usd: pag.price5 !== null ? pag.price5 : 0,
+          esVencido: pag.esVencido,
+          tag: pag.esVencido ? "PROMO" : null,
+          nota: pag.esVencido
+            ? "Lote promocional (vencidos de fecha, funcionan igual y tienen garantía)."
+            : null,
+          sabores: listaSabores
+        });
       }
-
-      totalSaboresDetectados += saboresActivosHoy.size;
-
-      encontradosPorProd.set(prod.id, {
-        prod,
-        pagina: pag.numero,
-        precio5: pag.price5,
-        saboresActivosHoy
-      });
     }
 
-    if (encontradosPorProd.size === 0 || totalSaboresDetectados === 0) {
+    const totalModelosLeidos = encontradosPorProd.size + nuevosModelos.length;
+    const totalSaboresLeidos =
+      totalSaboresExistentesDetectados +
+      totalSaboresNuevosEnExistentes +
+      totalSaboresEnNuevosModelos;
+
+    // PROTECCIÓN ANTI-BORRADO: si no leyó ningún modelo o ningún sabor, bloquear
+    if (totalModelosLeidos === 0 || totalSaboresLeidos === 0) {
       mostrarErrorPDF(
         `<strong>Lectura bloqueada por seguridad:</strong> se leyeron ${paginas.length} páginas de "${escapeHTML(file.name)}", ` +
-        `pero se reconocieron <strong>${encontradosPorProd.size} modelos</strong> y <strong>${totalSaboresDetectados} sabores</strong>. ` +
+        `pero se reconocieron <strong>${totalModelosLeidos} modelos</strong> y <strong>${totalSaboresLeidos} sabores</strong>. ` +
         `Para proteger tu tienda, <strong>se bloqueó la actualización y no se modificó ningún sabor existente.</strong>`
       );
       return;
@@ -2011,7 +2327,10 @@ async function analizarPDFProveedor(file) {
         prod,
         encontradoEnPDF: Boolean(match),
         pagina: match?.pagina || null,
-        saboresDetectadosEnModelo: match ? match.saboresActivosHoy.size : 0,
+        saboresDetectadosEnModelo: match
+          ? match.saboresActivosHoy.size + (match.nuevosSabores?.length || 0)
+          : 0,
+        nuevosSabores: match?.nuevosSabores || [],
         activar,
         apagar,
         precioCambio
@@ -2024,7 +2343,9 @@ async function analizarPDFProveedor(file) {
       totalPaginas: paginas.length,
       modelosReconocidos: encontradosPorProd.size,
       totalVapesCatalogo: vapes.length,
-      totalSaboresDetectados,
+      totalSaboresDetectados: totalSaboresLeidos,
+      nuevosModelos,
+      totalSaboresNuevosEnExistentes,
       totalActivar,
       totalApagarEnDetectados,
       totalApagarEnAusentes,
@@ -2048,43 +2369,107 @@ function renderPreviewPDF() {
   const info = adminState.pdfAnalisis;
   if (!info || !info.valido) return;
 
+  const crearNuevos = el.optCreateNewModels.checked;
+  const agregarSaboresNuevos = el.optAddNewFlavors.checked;
   const apagarFaltantes = el.optDisableMissing.checked;
   const apagarAusentes = el.optDisableMissingModels.checked;
+  const actualizarPrecios = el.optUpdatePrices.checked;
+
+  const nuevosModelosActivos = crearNuevos
+    ? info.nuevosModelos.filter((nm) => nm.incluir).length
+    : 0;
+  const saboresNuevosEfectivos = agregarSaboresNuevos ? info.totalSaboresNuevosEnExistentes : 0;
   const totalApagarEfectivo =
     (apagarFaltantes ? info.totalApagarEnDetectados : 0) +
     (apagarAusentes ? info.totalApagarEnAusentes : 0);
+  const preciosEfectivos = actualizarPrecios ? info.totalPreciosCambiados : 0;
 
   el.pdfSummaryText.innerHTML =
     `Lectura validada: <strong>${info.totalPaginas} páginas</strong> · ` +
-    `<strong>${info.modelosReconocidos}/${info.totalVapesCatalogo} modelos de vape</strong> reconocidos · ` +
-    `<strong>${info.totalSaboresDetectados} sabores</strong> detectados en el PDF. ` +
-    `Cambios a aplicar: <strong>+${info.totalActivar} a activar</strong> · ` +
-    `<strong>−${totalApagarEfectivo} a apagar en proveedor</strong>` +
+    `<strong>${info.modelosReconocidos} modelos existentes</strong>` +
+    (info.nuevosModelos.length > 0
+      ? ` + <strong style="color:var(--ok);">${info.nuevosModelos.length} modelo(s) NUEVO(S)</strong>`
+      : "") +
+    ` · <strong>${info.totalSaboresDetectados} sabores</strong> leídos. ` +
+    `Cambios: ` +
+    (nuevosModelosActivos > 0 ? `<strong style="color:var(--ok);">★ ${nuevosModelosActivos} modelo(s) a crear</strong> · ` : "") +
+    (saboresNuevosEfectivos > 0 ? `<strong style="color:var(--ok);">+${saboresNuevosEfectivos} sabores nuevos</strong> · ` : "") +
+    `<strong>+${info.totalActivar} a activar</strong> · ` +
+    `<strong>−${totalApagarEfectivo} a apagar</strong>` +
     (info.totalPreciosCambiados > 0
       ? ` · Precios USD distintos: <strong>${info.totalPreciosCambiados}</strong>`
       : "");
 
+  // 1. Tarjetas de NUEVOS MODELOS detectados
+  const htmlNuevosModelos = info.nuevosModelos
+    .map((nm) => {
+      const activo = crearNuevos && nm.incluir;
+      const tagsSabores = nm.sabores
+        .map((s) => `<span class="diff-tag diff-tag--new-flavor">+ ${escapeHTML(s)}</span>`)
+        .join("");
+
+      return `
+        <div class="diff-card diff-card--new-model ${activo ? "" : "is-skipped"}" data-new-model-idx="${nm.tempIdx}">
+          <div class="diff-card__head">
+            <label class="checkbox-inline" style="font-weight:700;">
+              <input type="checkbox" data-nm-toggle="${nm.tempIdx}" ${nm.incluir ? "checked" : ""} ${crearNuevos ? "" : "disabled"} />
+              <span>★ NUEVO MODELO: ${escapeHTML(nm.nombre)}</span>
+            </label>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              ${nm.esVencido ? `<span class="diff-tag diff-tag--new">PROMO / VENCIDOS</span>` : ""}
+              <span class="muted">Pág. ${nm.pagina} · ${nm.sabores.length} sabor(es)</span>
+            </div>
+          </div>
+
+          <div class="new-model-fields">
+            <label class="field-label">
+              <span>Nombre</span>
+              <input type="text" class="input" value="${escapeHTML(nm.nombre)}" data-nm-field="nombre" data-nm-idx="${nm.tempIdx}" />
+            </label>
+            <label class="field-label">
+              <span>Marca</span>
+              <input type="text" class="input" value="${escapeHTML(nm.marca)}" data-nm-field="marca" data-nm-idx="${nm.tempIdx}" />
+            </label>
+            <label class="field-label">
+              <span>Puffs</span>
+              <input type="number" class="input" step="500" min="0" value="${nm.puffs}" data-nm-field="puffs" data-nm-idx="${nm.tempIdx}" />
+            </label>
+            <label class="field-label">
+              <span>USD (5u)</span>
+              <input type="number" class="input" step="0.01" min="0" value="${Number(nm.costo_usd || 0).toFixed(2)}" data-nm-field="costo_usd" data-nm-idx="${nm.tempIdx}" />
+            </label>
+          </div>
+
+          <div class="diff-tags">
+            ${tagsSabores || `<span class="muted">Sin sabores detectados</span>`}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  // 2. Tarjetas de MODELOS EXISTENTES con cambios
   const relevantes = info.cambiosPorModelo.filter(
-    (c) => c.activar.length > 0 || c.apagar.length > 0 || c.precioCambio || !c.encontradoEnPDF
+    (c) =>
+      c.nuevosSabores.length > 0 ||
+      c.activar.length > 0 ||
+      c.apagar.length > 0 ||
+      c.precioCambio ||
+      !c.encontradoEnPDF
   );
 
-  if (relevantes.length === 0) {
-    el.pdfDiffList.innerHTML = `
-      <div class="diff-card">
-        <strong>¡Catálogo sincronizado al 100%!</strong> Todos los ${info.totalSaboresDetectados} sabores leídos del PDF coinciden con tu base de datos actual. No hay cambios pendientes.
-      </div>
-    `;
-    el.applyPdfBtn.disabled = true;
-    el.applyPdfBtn.textContent = "Sin cambios por aplicar";
-    return;
-  }
-
-  el.applyPdfBtn.disabled = false;
-  el.applyPdfBtn.textContent = "Aplicar cambios en Supabase";
-
-  el.pdfDiffList.innerHTML = relevantes
+  const htmlExistentes = relevantes
     .map((c) => {
-      const tagsActivar = c.activar.map((s) => `<span class="diff-tag diff-tag--on">+ ${escapeHTML(s.nombre)}</span>`).join("");
+      const tagsNuevos = agregarSaboresNuevos
+        ? c.nuevosSabores
+            .map((s) => `<span class="diff-tag diff-tag--new-flavor">+ NUEVO: ${escapeHTML(s)}</span>`)
+            .join("")
+        : c.nuevosSabores.length > 0
+        ? `<span class="muted">(${c.nuevosSabores.length} sabores nuevos omitidos)</span>`
+        : "";
+      const tagsActivar = c.activar
+        .map((s) => `<span class="diff-tag diff-tag--on">+ ${escapeHTML(s.nombre)}</span>`)
+        .join("");
       const mostrarApagar = c.encontradoEnPDF ? apagarFaltantes : apagarAusentes;
       const tagsApagar = mostrarApagar
         ? c.apagar.map((s) => `<span class="diff-tag diff-tag--off">− ${escapeHTML(s.nombre)}</span>`).join("")
@@ -2108,6 +2493,7 @@ function renderPreviewPDF() {
             </div>
           </div>
           <div class="diff-tags">
+            ${tagsNuevos}
             ${tagsActivar}
             ${tagsApagar}
           </div>
@@ -2115,15 +2501,53 @@ function renderPreviewPDF() {
       `;
     })
     .join("");
+
+  const hayAlgoParaAplicar =
+    nuevosModelosActivos > 0 ||
+    saboresNuevosEfectivos > 0 ||
+    info.totalActivar > 0 ||
+    totalApagarEfectivo > 0 ||
+    preciosEfectivos > 0;
+
+  if (!htmlNuevosModelos && !htmlExistentes) {
+    el.pdfDiffList.innerHTML = `
+      <div class="diff-card">
+        <strong>¡Catálogo sincronizado al 100%!</strong> Todos los ${info.totalSaboresDetectados} sabores leídos del PDF coinciden con tu base de datos actual. No hay cambios pendientes.
+      </div>
+    `;
+  } else {
+    el.pdfDiffList.innerHTML = htmlNuevosModelos + htmlExistentes;
+  }
+
+  el.applyPdfBtn.disabled = !hayAlgoParaAplicar;
+  el.applyPdfBtn.textContent = hayAlgoParaAplicar
+    ? "Aplicar cambios en Supabase"
+    : "Sin cambios por aplicar";
+}
+
+function generarIdUnicoProducto(nombre, idsExistentes) {
+  const base = slugify(nombre) || `vape-${Date.now()}`;
+  if (!idsExistentes.has(base)) {
+    idsExistentes.add(base);
+    return base;
+  }
+  let n = 2;
+  while (idsExistentes.has(`${base}-${n}`)) n++;
+  const finalId = `${base}-${n}`;
+  idsExistentes.add(finalId);
+  return finalId;
 }
 
 async function aplicarCambiosPDF() {
   const info = adminState.pdfAnalisis;
-  if (!info || !info.valido || info.modelosReconocidos === 0 || info.totalSaboresDetectados === 0 || !sb) {
+  const totalModelosLeidos = (info?.modelosReconocidos || 0) + (info?.nuevosModelos?.length || 0);
+  if (!info || !info.valido || totalModelosLeidos === 0 || info.totalSaboresDetectados === 0 || !sb) {
     toast("Operación bloqueada: el PDF no pasó la validación de lectura.");
     return;
   }
 
+  const crearNuevos = el.optCreateNewModels.checked;
+  const agregarSaboresNuevos = el.optAddNewFlavors.checked;
   const apagarFaltantes = el.optDisableMissing.checked;
   const apagarAusentes = el.optDisableMissingModels.checked;
   const actualizarPrecios = el.optUpdatePrices.checked;
@@ -2132,6 +2556,77 @@ async function aplicarCambiosPDF() {
   el.applyPdfBtn.textContent = "Guardando en Supabase...";
 
   try {
+    let modelosCreados = 0;
+    let saboresNuevosCreados = 0;
+
+    // 1. Crear modelos nuevos detectados (con sus sabores iniciales en proveedor)
+    if (crearNuevos && info.nuevosModelos.length > 0) {
+      const idsExistentes = new Set(adminState.productos.map((p) => p.id));
+      let nextOrden = adminState.productos.length + 1;
+
+      for (const nm of info.nuevosModelos) {
+        if (!nm.incluir) continue;
+        const nombreFinal = String(nm.nombre || "").trim();
+        if (!nombreFinal) continue;
+
+        const nuevoId = generarIdUnicoProducto(nombreFinal, idsExistentes);
+        const marcaFinal = String(nm.marca || "").trim() || inferirMarcaDesdeTitulo(nombreFinal);
+        const puffsFinal = Math.max(0, Math.round(Number(nm.puffs || 0)));
+        const costoFinal = Math.max(0, Number(nm.costo_usd || 0));
+
+        const { error: errNewProd } = await sb.from("productos").insert({
+          id: nuevoId,
+          nombre: nombreFinal,
+          marca: marcaFinal,
+          categoria: "vapes",
+          puffs: puffsFinal,
+          costo_usd: costoFinal,
+          imagen: `img/productos/${nuevoId}.png`,
+          tag: nm.tag || null,
+          nota: nm.nota || null,
+          es_nuevo: true,
+          activo: true,
+          orden: nextOrden++
+        });
+        if (errNewProd) throw errNewProd;
+
+        const saboresUnicos = [...new Set((nm.sabores || []).map((s) => s.trim()).filter(Boolean))];
+        if (saboresUnicos.length > 0) {
+          const filasNuevas = saboresUnicos.map((s) => ({
+            producto_id: nuevoId,
+            nombre: s,
+            disponible_proveedor: true
+          }));
+          const { error: errNewSab } = await sb.from("sabores").insert(filasNuevas);
+          if (errNewSab) throw errNewSab;
+          saboresNuevosCreados += filasNuevas.length;
+        }
+        modelosCreados++;
+      }
+    }
+
+    // 2. Agregar sabores nuevos a modelos existentes
+    if (agregarSaboresNuevos) {
+      const filasSaboresExistentes = [];
+      for (const c of info.cambiosPorModelo) {
+        for (const nomSabor of c.nuevosSabores || []) {
+          filasSaboresExistentes.push({
+            producto_id: c.prod.id,
+            nombre: nomSabor,
+            disponible_proveedor: true
+          });
+        }
+      }
+      if (filasSaboresExistentes.length > 0) {
+        const { error: errUpsertSab } = await sb
+          .from("sabores")
+          .upsert(filasSaboresExistentes, { onConflict: "producto_id,nombre", ignoreDuplicates: true });
+        if (errUpsertSab) throw errUpsertSab;
+        saboresNuevosCreados += filasSaboresExistentes.length;
+      }
+    }
+
+    // 3. Actualizar disponible_proveedor y (opcionalmente) costo_usd de modelos existentes
     const idsActivar = [];
     const idsApagar = [];
     const preciosActualizar = [];
@@ -2148,8 +2643,6 @@ async function aplicarCambiosPDF() {
       }
     }
 
-    // SOLO toca disponible_proveedor en sabores (y opcionalmente costo_usd).
-    // NUNCA modifica tipo_disponibilidad, stock_propio ni ofertas relámpago.
     if (idsActivar.length > 0) {
       const { error } = await sb.from("sabores").update({ disponible_proveedor: true }).in("id", idsActivar);
       if (error) throw error;
@@ -2169,7 +2662,14 @@ async function aplicarCambiosPDF() {
     el.pdfPreview.hidden = true;
     el.pdfFileInput.value = "";
     adminState.pdfAnalisis = null;
-    toast(`¡Listo! +${idsActivar.length} activados, −${idsApagar.length} apagados en proveedor`);
+
+    const partes = [];
+    if (modelosCreados > 0) partes.push(`${modelosCreados} modelo(s) nuevo(s)`);
+    if (saboresNuevosCreados > 0) partes.push(`+${saboresNuevosCreados} sabores nuevos`);
+    if (idsActivar.length > 0) partes.push(`+${idsActivar.length} activados`);
+    if (idsApagar.length > 0) partes.push(`−${idsApagar.length} apagados`);
+    if (preciosActualizar.length > 0) partes.push(`${preciosActualizar.length} precio(s) USD`);
+    toast(`¡Listo! ${partes.join(" · ") || "Catálogo sincronizado"}`);
   } catch (err) {
     toast("Error aplicando cambios: " + err.message);
   } finally {
@@ -2178,8 +2678,38 @@ async function aplicarCambiosPDF() {
   }
 }
 
+// Edición interactiva de modelos nuevos detectados en la vista previa del PDF
+el.pdfDiffList.addEventListener("change", (e) => {
+  const chk = e.target.closest("[data-nm-toggle]");
+  if (!chk || !adminState.pdfAnalisis) return;
+  const idx = Number(chk.dataset.nmToggle);
+  const nm = adminState.pdfAnalisis.nuevosModelos[idx];
+  if (nm) {
+    nm.incluir = chk.checked;
+    renderPreviewPDF();
+  }
+});
+
+el.pdfDiffList.addEventListener("input", (e) => {
+  const inp = e.target.closest("[data-nm-field]");
+  if (!inp || !adminState.pdfAnalisis) return;
+  const idx = Number(inp.dataset.nmIdx);
+  const field = inp.dataset.nmField;
+  const nm = adminState.pdfAnalisis.nuevosModelos[idx];
+  if (!nm) return;
+  if (field === "puffs" || field === "costo_usd") {
+    nm[field] = Number(inp.value || 0);
+  } else {
+    nm[field] = inp.value;
+  }
+});
+
+el.optCreateNewModels.addEventListener("change", renderPreviewPDF);
+el.optAddNewFlavors.addEventListener("change", renderPreviewPDF);
 el.optDisableMissing.addEventListener("change", renderPreviewPDF);
 el.optDisableMissingModels.addEventListener("change", renderPreviewPDF);
+el.optUpdatePrices.addEventListener("change", renderPreviewPDF);
+
 el.pdfFileInput.addEventListener("change", (e) => {
   if (e.target.files[0]) analizarPDFProveedor(e.target.files[0]);
 });
