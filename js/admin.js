@@ -203,6 +203,37 @@ function normalizarTexto(str) {
     .trim();
 }
 
+// Búsqueda inteligente multi-palabra en admin (permite buscar modelo + sabor juntos)
+function coincideBusquedaAdmin(prod, queryRaw) {
+  const q = normalizarTexto(queryRaw)
+    .replace(/\belf bar\b/g, "elfbar")
+    .replace(/\bblack sheep\b/g, "blacksheep")
+    .replace(/\blife pod\b/g, "lifepod");
+  const tokens = q ? q.split(" ").filter(Boolean) : [];
+  if (tokens.length === 0) return true;
+
+  const puffsStr =
+    prod.puffs >= 1000
+      ? `${prod.puffs / 1000}k ${prod.puffs}`
+      : prod.puffs > 0
+      ? String(prod.puffs)
+      : "";
+  const baseProd = normalizarTexto(`${prod.nombre} ${prod.marca} ${labelCategoria(prod.categoria)} ${puffsStr}`)
+    .replace(/\belf bar\b/g, "elfbar")
+    .replace(/\bblack sheep\b/g, "blacksheep")
+    .replace(/\blife pod\b/g, "lifepod");
+  const baseCompact = baseProd.replace(/\s+/g, "");
+
+  const pendientes = tokens.filter((t) => !baseProd.includes(t) && !baseCompact.includes(t));
+  if (pendientes.length === 0) return true;
+
+  return (prod.sabores || []).some((s) => {
+    const sNorm = normalizarTexto(s.nombre);
+    const sCompact = sNorm.replace(/\s+/g, "");
+    return pendientes.every((t) => sNorm.includes(t) || sCompact.includes(t));
+  });
+}
+
 function compactarParaPDF(str) {
   return String(str || "")
     .toLowerCase()
@@ -659,12 +690,7 @@ function renderListaProductos() {
     if (adminState.filtroTipoStock === "stock_propio" && !esModeloConStockPropio(p)) return false;
     if (adminState.filtroTipoStock === "a_pedido" && esModeloConStockPropio(p)) return false;
     if (!q) return true;
-    return (
-      normalizarTexto(p.nombre).includes(q) ||
-      normalizarTexto(p.marca).includes(q) ||
-      normalizarTexto(labelCategoria(p.categoria)).includes(q) ||
-      p.sabores.some((s) => normalizarTexto(s.nombre).includes(q))
-    );
+    return coincideBusquedaAdmin(p, adminState.busqueda);
   });
 
   if (filtrados.length === 0) {
@@ -708,7 +734,10 @@ function renderListaProductos() {
         })
         .join("");
 
-      const detallePuffs = p.categoria === "vapes" && p.puffs > 0 ? ` · ${p.puffs / 1000}K` : "";
+      const detallePuffs =
+        p.categoria === "vapes" && p.puffs > 0
+          ? ` · ${p.puffs >= 1000 ? `${p.puffs / 1000}K` : `${p.puffs} puffs`}`
+          : "";
 
       return `
         <article class="model-card" data-model-id="${escapeHTML(p.id)}">
@@ -759,7 +788,19 @@ function renderListaProductos() {
           </div>
 
           <div class="model-card__body" ${abierto ? "" : "hidden"}>
-            <div class="product-edit-bar">
+            <div class="product-edit-bar ${p.categoria === "vapes" ? "product-edit-bar--vape" : ""}">
+              <label class="field-label">
+                <span>Nombre del modelo</span>
+                <input type="text" class="input" value="${escapeHTML(p.nombre || "")}" data-name-input="${escapeHTML(p.id)}" />
+              </label>
+              ${
+                p.categoria === "vapes"
+                  ? `<label class="field-label">
+                      <span>Puffs</span>
+                      <input type="number" class="input" step="500" min="0" value="${Number(p.puffs || 0)}" data-puffs-input="${escapeHTML(p.id)}" />
+                    </label>`
+                  : ""
+              }
               <label class="field-label">
                 <span>Foto (ruta local img/productos/... o URL https://...)</span>
                 <input type="text" class="input" value="${escapeHTML(p.imagen || "")}" data-img-input="${escapeHTML(p.id)}" />
@@ -781,6 +822,9 @@ function renderListaProductos() {
                 <button type="button" class="btn btn--ghost btn--sm" data-bulk-prov="${escapeHTML(p.id)}" data-val="false">Todos prov. OFF</button>
                 <button type="button" class="btn btn--ghost btn--sm" data-toggle-active="${escapeHTML(p.id)}">
                   ${p.activo ? "Ocultar modelo" : "Mostrar modelo"}
+                </button>
+                <button type="button" class="btn btn--danger btn--sm" data-delete-model="${escapeHTML(p.id)}">
+                  🗑 Eliminar modelo
                 </button>
               </div>
             </div>
@@ -893,11 +937,30 @@ el.adminProductList.addEventListener("click", async (e) => {
     const prod = adminState.productos.find((p) => p.id === prodId);
     if (!prod) return;
 
-    const nuevaImg = el.adminProductList.querySelector(`[data-img-input="${prodId}"]`).value.trim();
-    const altVal = Number(el.adminProductList.querySelector(`[data-alt-price-input="${prodId}"]`).value);
+    const nameInput = el.adminProductList.querySelector(`[data-name-input="${prodId}"]`);
+    const puffsInput = el.adminProductList.querySelector(`[data-puffs-input="${prodId}"]`);
+    const imgInput = el.adminProductList.querySelector(`[data-img-input="${prodId}"]`);
+    const altInput = el.adminProductList.querySelector(`[data-alt-price-input="${prodId}"]`);
 
-    const payload = { imagen: nuevaImg || null };
+    const nuevoNombre = nameInput ? nameInput.value.trim() : prod.nombre;
+    if (!nuevoNombre) return toast("El nombre del modelo no puede quedar vacío");
+
+    const nuevaImg = imgInput ? imgInput.value.trim() : (prod.imagen || "");
+    const altVal = altInput ? Number(altInput.value) : 0;
+
+    const payload = {
+      nombre: nuevoNombre,
+      imagen: nuevaImg || null
+    };
+
     if (prod.categoria === "vapes") {
+      if (puffsInput) {
+        const nuevosPuffs = Math.round(Number(puffsInput.value));
+        if (isNaN(nuevosPuffs) || nuevosPuffs < 0) {
+          return toast("Ingresá una cantidad de puffs válida (0 o mayor)");
+        }
+        payload.puffs = nuevosPuffs;
+      }
       payload.precio_ars_fijo = altVal > 0 ? Math.round(altVal) : null;
     } else if (!isNaN(altVal) && altVal >= 0) {
       payload.costo_usd = altVal;
@@ -906,9 +969,50 @@ el.adminProductList.addEventListener("click", async (e) => {
     const { error } = await sb.from("productos").update(payload).eq("id", prodId);
     if (error) return toast("Error guardando datos: " + error.message);
     Object.assign(prod, payload);
-    toast("Datos del producto actualizados");
+    toast(
+      prod.categoria === "vapes" && payload.puffs !== undefined
+        ? `Datos actualizados (${prod.nombre} · ${payload.puffs >= 1000 ? `${payload.puffs / 1000}K` : payload.puffs} puffs)`
+        : "Datos del producto actualizados"
+    );
     renderListaProductos();
     renderPanelOfertas();
+    return;
+  }
+
+  // Eliminar modelo completo de Supabase (borra sus sabores por CASCADE; conserva historial de pedidos)
+  const delModelBtn = e.target.closest("[data-delete-model]");
+  if (delModelBtn) {
+    const prodId = delModelBtn.dataset.deleteModel;
+    const prod = adminState.productos.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    const cantSabores = (prod.sabores || []).length;
+    const ok = confirm(
+      `¿Eliminar definitivamente "${prod.nombre}" y sus ${cantSabores} sabor(es)/variante(s)?\n\nEsta acción no se puede deshacer (el historial de pedidos ya hechos se conserva).`
+    );
+    if (!ok) return;
+
+    delModelBtn.disabled = true;
+    delModelBtn.textContent = "Eliminando...";
+
+    const { error } = await sb.from("productos").delete().eq("id", prodId);
+    if (error) {
+      delModelBtn.disabled = false;
+      delModelBtn.textContent = "🗑 Eliminar modelo";
+      return toast("Error eliminando modelo: " + error.message);
+    }
+
+    adminState.productos = adminState.productos.filter((p) => p.id !== prodId);
+    adminState.abiertos.delete(prodId);
+    adminState.flashSeleccionados.delete(prodId);
+    delete adminState.flashDraftPrecios[prodId];
+
+    poblarFiltroMarcas();
+    renderKPIs();
+    renderContadoresTipoStock();
+    renderListaProductos();
+    renderPanelOfertas();
+    toast(`Modelo "${prod.nombre}" eliminado del catálogo`);
     return;
   }
 
@@ -1075,7 +1179,7 @@ function obtenerProductosFiltradosOfertas() {
     if (adminState.flashFiltroEstado === "stock_propio" && !esModeloConStockPropio(p)) return false;
     if (adminState.flashFiltroEstado === "a_pedido" && esModeloConStockPropio(p)) return false;
     if (!q) return true;
-    return normalizarTexto(p.nombre).includes(q) || normalizarTexto(p.marca).includes(q);
+    return coincideBusquedaAdmin(p, adminState.flashBusqueda);
   });
 }
 

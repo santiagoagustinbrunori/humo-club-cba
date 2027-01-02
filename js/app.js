@@ -9,6 +9,7 @@ const state = {
   disponibilidadActiva: "all",
   perfilActivo: "all",
   busqueda: "",
+  matchesBusqueda: new Map(),
   orden: "default",
   carrito: cargarCarritoGuardado(),
   cuponAplicado: cargarCuponGuardado(),
@@ -180,6 +181,251 @@ function coincidePerfilSabor(nombreSabor, perfil) {
   if (perfil === "dulce") return /(bubble|bubaloo|cola|soda|drink|monster|lemon heads|dust|love 66|slushy|punch|lemonade|meta moon|americano)/.test(s);
   if (perfil === "frutal") return /(watermelon|strawberry|mango|peach|pineapple|kiwi|apple|banana|melon|passion|guava|coconut|orange|lemon|lime|dragon|tropical|baja)/.test(s);
   return true;
+}
+
+// =========================================================
+// BUSCADOR INTELIGENTE (modelo + sabor + sinónimos + typos)
+// =========================================================
+const SINONIMOS_BUSQUEDA = {
+  sandia: ["watermelon"],
+  frutilla: ["strawberry"],
+  frutillas: ["strawberry"],
+  uva: ["grape"],
+  uvas: ["grape"],
+  menta: ["mint", "menthol", "spearmint"],
+  manzana: ["apple"],
+  durazno: ["peach"],
+  anana: ["pineapple"],
+  pina: ["pineapple"],
+  cereza: ["cherry"],
+  arandano: ["blueberry"],
+  arandanos: ["blueberry"],
+  frambuesa: ["raspberry"],
+  limon: ["lemon", "lime"],
+  naranja: ["orange"],
+  coco: ["coconut"],
+  chicle: ["bubble", "bubblegum", "bubaloo"],
+  hielo: ["ice", "icy", "cool", "frost"],
+  frio: ["ice", "icy", "cool", "frost"],
+  gaseosa: ["cola", "soda"],
+  usbc: ["usb", "c"],
+  tipoc: ["usb", "c"]
+};
+
+function normalizarTextoBusqueda(str) {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizarFrasesBusqueda(str) {
+  return normalizarTextoBusqueda(str)
+    .replace(/\belf bar\b/g, "elfbar")
+    .replace(/\bblack sheep\b/g, "blacksheep")
+    .replace(/\blife pod\b/g, "lifepod")
+    .replace(/\btipo c\b/g, "usbc")
+    .replace(/\busb c\b/g, "usbc");
+}
+
+function distanciaLevenshtein(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  if (Math.abs(a.length - b.length) > 2) return 3;
+
+  const prev = new Array(b.length + 1);
+  const curr = new Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    let minRow = curr[0];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (curr[j] < minRow) minRow = curr[j];
+    }
+    if (minRow > 2) return 3;
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+function expandirTokenBusqueda(tok) {
+  const cands = [tok];
+  if (SINONIMOS_BUSQUEDA[tok]) {
+    cands.push(...SINONIMOS_BUSQUEDA[tok]);
+  }
+  const mK = tok.match(/^(\d+)k$/);
+  if (mK) {
+    cands.push(String(Number(mK[1]) * 1000));
+  }
+  const mNum = tok.match(/^(\d{4,5})$/);
+  if (mNum && Number(mNum[1]) % 1000 === 0) {
+    cands.push(`${Number(mNum[1]) / 1000}k`);
+  }
+  return [...new Set(cands)];
+}
+
+function puntuarTokenEnTexto(tok, words, compact) {
+  let best = 0;
+  const candidatos = expandirTokenBusqueda(tok);
+
+  for (const cand of candidatos) {
+    const tieneDigito = /\d/.test(cand);
+    for (const w of words) {
+      if (w === cand) {
+        best = Math.max(best, 10);
+      } else if (cand.length >= 2 && w.startsWith(cand)) {
+        best = Math.max(best, 8);
+      } else if (cand.length >= 3 && w.includes(cand)) {
+        best = Math.max(best, 6);
+      } else if (!tieneDigito && cand.length >= 4) {
+        const maxDist = cand.length <= 6 ? 1 : 2;
+        if (distanciaLevenshtein(cand, w) <= maxDist) {
+          best = Math.max(best, 4);
+        }
+      }
+    }
+    if (best < 6 && cand.length >= 3 && compact.includes(cand)) {
+      best = Math.max(best, 6);
+    }
+  }
+  return best;
+}
+
+function evaluarBusquedaProducto(prod, queryRaw) {
+  const qNorm = normalizarFrasesBusqueda(queryRaw);
+  const tokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
+  if (tokens.length === 0) {
+    return {
+      matched: true,
+      score: 0,
+      flavorScores: {},
+      flavorMatchCount: 0,
+      bestFlavor: null,
+      bestPedibleFlavor: null
+    };
+  }
+
+  const puffsStr =
+    prod.puffs >= 1000
+      ? `${prod.puffs / 1000}k ${prod.puffs}`
+      : prod.puffs > 0
+      ? String(prod.puffs)
+      : "";
+  const prodText = normalizarFrasesBusqueda(
+    `${prod.nombre} ${prod.marca} ${labelCategoria(prod.categoria)} ${puffsStr} ${prod.tag || ""}`
+  );
+  const prodWords = prodText.split(" ").filter(Boolean);
+  const prodCompact = prodText.replace(/\s+/g, "");
+
+  let prodScore = 0;
+  const tokensPendientes = [];
+  for (const tok of tokens) {
+    const sc = puntuarTokenEnTexto(tok, prodWords, prodCompact);
+    if (sc > 0) {
+      prodScore += sc;
+    } else {
+      tokensPendientes.push(tok);
+    }
+  }
+
+  const flavorScores = {};
+  for (const s of prod.sabores) {
+    const sText = normalizarFrasesBusqueda(s.nombre);
+    const sWords = sText.split(" ").filter(Boolean);
+    const sCompact = sText.replace(/\s+/g, "");
+
+    if (tokensPendientes.length > 0) {
+      let todosOk = true;
+      let fScore = 0;
+      let wordsHit = 0;
+      for (const tok of tokensPendientes) {
+        const sc = puntuarTokenEnTexto(tok, sWords, sCompact);
+        if (sc === 0) {
+          todosOk = false;
+          break;
+        }
+        fScore += sc * 1.5;
+        wordsHit++;
+      }
+      if (todosOk) {
+        for (const tok of tokens) {
+          if (!tokensPendientes.includes(tok)) {
+            const extra = puntuarTokenEnTexto(tok, sWords, sCompact);
+            if (extra > 0) {
+              fScore += extra * 0.5;
+              wordsHit++;
+            }
+          }
+        }
+        // Bonus de precisión: premia sabores más exactos (ej: "Strawberry Watermelon" sobre "Strawberry Apple Watermelon")
+        const ratio = sWords.length > 0 ? Math.min(1, wordsHit / sWords.length) : 0;
+        flavorScores[s.nombre] = fScore + ratio * 2;
+      }
+    } else {
+      let fScore = 0;
+      for (const tok of tokens) {
+        fScore += puntuarTokenEnTexto(tok, sWords, sCompact);
+      }
+      if (fScore > 0) {
+        flavorScores[s.nombre] = fScore;
+      }
+    }
+  }
+
+  const matchedFlavorNames = Object.keys(flavorScores);
+  if (tokensPendientes.length > 0 && matchedFlavorNames.length === 0) {
+    return {
+      matched: false,
+      score: 0,
+      flavorScores: {},
+      flavorMatchCount: 0,
+      bestFlavor: null,
+      bestPedibleFlavor: null
+    };
+  }
+
+  // Elegir mejor sabor coincidente (y mejor sabor pedible coincidente)
+  let bestFlavor = null;
+  let bestFlavorScore = 0;
+  let bestPedibleFlavor = null;
+  let bestPedibleScore = -1;
+
+  for (const s of prod.sabores) {
+    const fSc = flavorScores[s.nombre];
+    if (!fSc) continue;
+    const bonusEstado = s.estado === "stock" ? 1.5 : s.estado === "pedido" ? 0.5 : 0;
+    const rankSc = fSc + bonusEstado;
+    if (rankSc > bestFlavorScore) {
+      bestFlavorScore = rankSc;
+      bestFlavor = s.nombre;
+    }
+    if (saborEsPedible(s) && rankSc > bestPedibleScore) {
+      bestPedibleScore = rankSc;
+      bestPedibleFlavor = s.nombre;
+    }
+  }
+
+  const nameNorm = normalizarFrasesBusqueda(prod.nombre);
+  const nameWords = nameNorm.split(" ").filter(Boolean);
+  const nameCompact = nameNorm.replace(/\s+/g, "");
+  const nameHits = tokens.filter((t) => puntuarTokenEnTexto(t, nameWords, nameCompact) >= 8).length;
+  const totalScore = prodScore + bestFlavorScore + nameHits * 4;
+
+  return {
+    matched: true,
+    score: totalScore,
+    flavorScores,
+    flavorMatchCount: matchedFlavorNames.length,
+    bestFlavor,
+    bestPedibleFlavor
+  };
 }
 
 async function fetchConTimeout(url, ms = 5000) {
@@ -492,23 +738,43 @@ function textoEstadoVariante(sabor) {
   return { clase: "stock-pill--pedido", texto: "○ A pedido hoy" };
 }
 
-function renderSelectorProducto(prod) {
+function renderSelectorProducto(prod, matchInfo = null) {
   const pedibles = prod.sabores.filter(saborEsPedible);
   const sinDisponibilidad = pedibles.length === 0;
 
   if (prod.categoria === "cargadores") {
     let initCable = CHARGER_CABLES[0];
     let initPlug = CHARGER_PLUGS[0];
-    let initVar = encontrarVarianteCargador(prod, initCable, initPlug);
-    if (!saborEsPedible(initVar)) {
-      outer: for (const c of CHARGER_CABLES) {
+    let initVar = null;
+
+    // Si la búsqueda coincidió con una combinación específica de cable + base, pre-seleccionarla
+    const matchedVariantName = matchInfo?.bestPedibleFlavor || matchInfo?.bestFlavor || null;
+    if (matchedVariantName) {
+      outerMatch: for (const c of CHARGER_CABLES) {
         for (const p of CHARGER_PLUGS) {
           const cand = encontrarVarianteCargador(prod, c, p);
-          if (saborEsPedible(cand)) {
+          if (cand && cand.nombre === matchedVariantName) {
             initCable = c;
             initPlug = p;
             initVar = cand;
-            break outer;
+            break outerMatch;
+          }
+        }
+      }
+    }
+
+    if (!initVar) {
+      initVar = encontrarVarianteCargador(prod, initCable, initPlug);
+      if (!saborEsPedible(initVar)) {
+        outer: for (const c of CHARGER_CABLES) {
+          for (const p of CHARGER_PLUGS) {
+            const cand = encontrarVarianteCargador(prod, c, p);
+            if (saborEsPedible(cand)) {
+              initCable = c;
+              initPlug = p;
+              initVar = cand;
+              break outer;
+            }
           }
         }
       }
@@ -553,7 +819,23 @@ function renderSelectorProducto(prod) {
     `;
   }
 
+  const flavorScores = matchInfo?.flavorScores || {};
+  const tieneCoincidenciaSabor = Boolean(matchInfo && matchInfo.flavorMatchCount > 0);
+  const saborPreseleccionado = matchInfo?.bestPedibleFlavor || null;
+
   const saboresOrdenados = [...prod.sabores].sort((a, b) => {
+    if (tieneCoincidenciaSabor) {
+      const aHit = Number(Boolean(flavorScores[a.nombre]));
+      const bHit = Number(Boolean(flavorScores[b.nombre]));
+      if (aHit !== bHit) return bHit - aHit;
+      if (aHit && bHit) {
+        const aPed = Number(saborEsPedible(a));
+        const bPed = Number(saborEsPedible(b));
+        if (aPed !== bPed) return bPed - aPed;
+        const scDiff = (flavorScores[b.nombre] || 0) - (flavorScores[a.nombre] || 0);
+        if (Math.abs(scDiff) > 0.01) return scDiff;
+      }
+    }
     if (state.disponibilidadActiva === "stock") {
       const d = Number(b.estado === "stock") - Number(a.estado === "stock");
       if (d !== 0) return d;
@@ -571,19 +853,23 @@ function renderSelectorProducto(prod) {
   const optionsHTML = saboresOrdenados
     .map((s) => {
       const disabled = !saborEsPedible(s) ? "disabled" : "";
-      return `<option value="${escapeHTML(s.nombre)}" ${disabled}>${escapeHTML(textoOpcionSabor(s))}</option>`;
+      const selected = saborPreseleccionado && s.nombre === saborPreseleccionado ? "selected" : "";
+      return `<option value="${escapeHTML(s.nombre)}" ${disabled} ${selected}>${escapeHTML(textoOpcionSabor(s))}</option>`;
     })
     .join("");
 
   const labelOpcion = prod.categoria === "airpods" ? "Versión" : "Sabor";
+  const badgeCoincidencia = tieneCoincidenciaSabor
+    ? `<span class="flavor-match-tag">🎯 ${matchInfo.flavorMatchCount === 1 ? "Coincidencia exacta" : `${matchInfo.flavorMatchCount} coinciden`}</span>`
+    : `<span>${pedibles.length} ${pedibles.length === 1 ? "disponible" : "disponibles"}</span>`;
 
   return `
     <div class="flavor-group">
       <label class="flavor-group__label" for="flavor-${prod.id}">
         <span>${labelOpcion}</span>
-        <span>${pedibles.length} ${pedibles.length === 1 ? "disponible" : "disponibles"}</span>
+        ${badgeCoincidencia}
       </label>
-      <select id="flavor-${prod.id}" class="flavor-select" ${sinDisponibilidad ? "disabled" : ""}>
+      <select id="flavor-${prod.id}" class="flavor-select ${tieneCoincidenciaSabor ? "flavor-select--matched" : ""}" ${sinDisponibilidad ? "disabled" : ""}>
         ${optionsHTML}
       </select>
     </div>
@@ -639,6 +925,8 @@ function renderProductos() {
     termino.length > 0;
   els.resetFiltersBtn.hidden = !hayFiltros;
 
+  state.matchesBusqueda = new Map();
+
   let lista = state.productos.filter((prod) => {
     if (state.categoriaActiva === "ofertas") {
       if (!esOfertaRelampagoActiva(prod)) return false;
@@ -663,11 +951,10 @@ function renderProductos() {
     }
 
     if (!termino) return true;
-    const coincideNombre = prod.nombre.toLowerCase().includes(termino);
-    const coincideMarcaTxt = prod.marca.toLowerCase().includes(termino);
-    const coincideCat = labelCategoria(prod.categoria).toLowerCase().includes(termino);
-    const coincideSabor = prod.sabores.some((s) => s.nombre.toLowerCase().includes(termino));
-    return coincideNombre || coincideMarcaTxt || coincideCat || coincideSabor;
+    const matchInfo = evaluarBusquedaProducto(prod, state.busqueda);
+    if (!matchInfo.matched) return false;
+    state.matchesBusqueda.set(prod.id, matchInfo);
+    return true;
   });
 
   if (state.orden === "stock-first") {
@@ -684,6 +971,13 @@ function renderProductos() {
     lista.sort((a, b) => calcularPrecioPublico(b) - calcularPrecioPublico(a));
   } else if (state.orden === "puffs-desc") {
     lista.sort((a, b) => b.puffs - a.puffs);
+  } else if (termino) {
+    // Ordenar por relevancia cuando el cliente está buscando
+    lista.sort((a, b) => {
+      const sa = state.matchesBusqueda.get(a.id)?.score || 0;
+      const sb = state.matchesBusqueda.get(b.id)?.score || 0;
+      return sb - sa;
+    });
   }
 
   els.resultsCount.textContent =
@@ -760,7 +1054,7 @@ function renderProductos() {
               <span class="stock-pill ${estadoModelo.clase}">${estadoModelo.texto}</span>
             </div>
 
-            ${renderSelectorProducto(prod)}
+            ${renderSelectorProducto(prod, state.matchesBusqueda.get(prod.id) || null)}
           </div>
         </article>
       `;
@@ -881,7 +1175,8 @@ function abrirVistaRapida(productId, saborPreseleccionado = null, esSorpresa = f
   }
 
   const pedibles = prod.sabores.filter(saborEsPedible);
-  let saborElegido = saborPreseleccionado || (pedibles[0] ? pedibles[0].nombre : "");
+  const matchBusqueda = state.matchesBusqueda.get(prod.id);
+  let saborElegido = saborPreseleccionado || matchBusqueda?.bestPedibleFlavor || (pedibles[0] ? pedibles[0].nombre : "");
 
   const chipsHTML = prod.sabores
     .map((s) => {
