@@ -792,3 +792,16 @@ a { color: inherit; text-decoration: none; }
   color: var(--text);
   border-color: var(--border-strong);
 }
+
+
+/* Destacado sutil cuando el buscador inteligente coincide con un sabor exacto */
+.flavor-match-tag {
+  color: var(--ok);
+  font-weight: 600;
+  font-size: 0.72rem;
+}
+
+.flavor-select--matched {
+  border-color: rgba(48, 209, 88, 0.55);
+  box-shadow: 0 0 0 1px rgba(48, 209, 88, 0.2);
+}

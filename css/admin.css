@@ -264,13 +264,17 @@ body { background: var(--bg); color: var(--text); font-family: "Inter", -apple-s
 
 .product-edit-bar {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1.1fr 1.2fr 0.9fr auto;
   gap: 8px;
   align-items: end;
   background: #090909;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
+}
+
+.product-edit-bar--vape {
+  grid-template-columns: 1.1fr 110px 1.2fr 0.95fr auto;
 }
 
 .product-edit-bar .field-label {
@@ -296,7 +300,7 @@ body { background: var(--bg); color: var(--text); font-family: "Inter", -apple-s
 
 @media (max-width: 860px) {
   .discounts-layout { grid-template-columns: 1fr; }
-  .product-edit-bar { grid-template-columns: 1fr; }
+  .product-edit-bar, .product-edit-bar--vape { grid-template-columns: 1fr; }
 }
 
 /* =====================================================================
